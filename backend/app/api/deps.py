@@ -53,7 +53,15 @@ def get_current_user(
 
 
 def require_roles(*roles: str) -> Callable[..., User]:
-    def dependency(user: User = Depends(get_current_user)) -> User:
+    def dependency(
+        user: User = Depends(get_current_user),
+        claims: dict = Depends(get_token_claims),
+    ) -> User:
+        if claims.get("scope", "full") != "full":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="MFA enrolment is required before you can use this feature.",
+            )
         if user.role not in roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

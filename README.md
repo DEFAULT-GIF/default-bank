@@ -47,7 +47,7 @@ a versioned REST API and a role-aware React console.
 
 | # | Module | Key capabilities |
 |---|--------|------------------|
-| A | **DEFAULT IDENTITY** | Login monitoring, TOTP MFA enrolment/verification, account lockout, device registration, session table with revocation, RBAC, audit trail |
+| A | **DEFAULT IDENTITY** | Login monitoring, TOTP MFA enrolment/verification, mandatory MFA policy for privileged roles, account lockout, device registration, session table with revocation, RBAC, audit trail |
 | B | **DEFAULT PHISHING** | Offline URL analysis (no fetching), brand and lookalike detection, suspicious TLD/IP/obfuscation indicators, message classification, confidence explanations |
 | C | **DEFAULT TRANSACTION** | Deterministic anomaly rules (amount, velocity, new beneficiary, off-hours, structuring, rapid drain), synthetic transaction simulation, explainable risk |
 | D | **DEFAULT INTEGRITY** | SHA-256 file baselines inside a watch root, change detection, configuration change rules, dependency advisory reporting (no fabricated results) |
@@ -57,8 +57,8 @@ a versioned REST API and a role-aware React console.
 | H | **DEFAULT INTELLIGENCE** | Threat indicator management, cross-module entity correlation (`INTL-CORR`), entity timelines, indicator matching for network rules |
 | I | **DEFAULT RISK** | Central deterministic risk engine, configurable rule weights, factor-by-factor explanations, correlation, analyst feedback and false-positive metrics |
 | J | **DEFAULT RESPONSE** | Automatic and manual incidents, classifications, severity, assignment, status tracking, evidence preservation, recommendations, four-eyes approval of response actions (simulated execution) |
-| K | **DEFAULT AUDIT** | Hash-chained tamper-evident audit trail, search, chain verification, CSV/JSON export |
-| L | **DEFAULT RECOVERY** | SQLite backup creation with checksum, restore verification, DR test records, backup health, system health |
+| K | **DEFAULT AUDIT** | Hash-chained tamper-evident audit trail, search, chain verification, CSV/JSON export, outbound SIEM export in CEF and JSON Lines (admin/auditor, audited) |
+| L | **DEFAULT RECOVERY** | SQLite backup creation with checksum, restore verification, DR test records, backup health, system health; PostgreSQL backup script `scripts/pg_backup.sh` |
 
 Every module feeds one unified event pipeline and one risk engine.
 
@@ -127,7 +127,9 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 The first start creates an administrator from `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`.
 Default development values are `admin@defaultbank.local` / `ChangeMe!DefaultBank1`.
-**Change them before any shared use.** All configuration variables are listed in
+**Change them before any shared use.** When `DB_ENV=production`, the `admin` and `analyst` roles
+must enrol TOTP MFA on first login (configure with `MFA_REQUIRED_ROLES`). All configuration
+variables are listed in
 [infrastructure/configuration/.env.example](infrastructure/configuration/.env.example).
 
 Local development uses SQLite (`backend/default_bank.db`). Set `DATABASE_URL` to a PostgreSQL
@@ -208,7 +210,9 @@ weighting, feedback metrics, correlation, incident workflow and four-eyes approv
 verification and tamper detection, integrity baselines and path-traversal protection, backup
 and restore tests, phishing analysis, simulation scenarios and Alembic migrations.
 
-Current status on the development machine (2026-12-21): **32 tests passed**.
+Current status on the development machine (2026-12-21): **41 tests passed, 1 skipped** (the skipped
+PostgreSQL test needs `TEST_POSTGRES_URL`; see
+[docs/operations/CI_AND_DEPLOYMENT.md](docs/operations/CI_AND_DEPLOYMENT.md)).
 
 Offline phishing evaluation on the curated dataset (`simulation/datasets/phishing_urls.jsonl`,
 26 labeled URLs, flagged at risk ≥ 25): **precision 1.0, recall 1.0, false-positive rate 0.0**
@@ -229,7 +233,7 @@ backend/
     schemas/       Pydantic validation schemas
     events/        constants, ingestion pipeline
     detection/     rule engine and deterministic rules
-    services/      summary aggregation, simulation loader
+    services/      summary aggregation, simulation loader, outbound SIEM export (CEF/JSONL/syslog)
     modules/       identity, phishing, transaction, integrity, api_security, network,
                    endpoint, intelligence, risk, response, audit, recovery
   migrations/      Alembic environment and initial schema
@@ -246,9 +250,10 @@ infrastructure/
 docs/
   architecture/    architecture and threat model
   security/        security controls and incident playbook
-  operations/      operations runbook
+  operations/      operations runbook, CI and deployment verification, SIEM export
   api/             API reference
-scripts/           helper scripts (tests, dependency audit, dev servers)
+.github/workflows/ GitHub Actions CI (backend, frontend, PostgreSQL, non-blocking audit)
+scripts/           helper scripts (tests, dev servers, dependency audit, supply-chain check, PostgreSQL backup)
 ```
 
 ## Security controls
@@ -256,11 +261,13 @@ scripts/           helper scripts (tests, dependency audit, dev servers)
 - PBKDF2-HMAC-SHA256 password hashing with per-user salt (600,000 iterations default) and a password policy.
 - HS256 signed access tokens with session records, expiry, revocation and per-user token versioning.
 - TOTP-based MFA (RFC 6238) with enrolment, enable and disable flows; MFA changes create identity events.
+- Mandatory MFA policy: roles in `MFA_REQUIRED_ROLES` (default `admin,analyst` when `DB_ENV=production`) get only a restricted session after password login until they enrol TOTP; MFA cannot be disabled for those roles.
 - Account lockout after repeated failed logins; failed attempts are recorded.
 - Role-based access control: `admin`, `analyst`, `auditor`, `viewer`; enforced server-side on every route.
 - Four-eyes approval for consequential response actions; requester cannot approve their own action; execution is simulated only.
 - Strict request validation (Pydantic), metadata size limits, entity ID character allow-list.
-- Sliding-window rate limiting (stricter for `/auth/*`), secure HTTP headers, CORS allow-list.
+- Sliding-window rate limiting (stricter for `/auth/*`) with an optional shared database store (`RATE_LIMIT_STORE=database`), secure HTTP headers, CORS allow-list.
+- Outbound SIEM export (CEF / JSON Lines) restricted to admin and auditor; every export is audited; UDP syslog forwarding is opt-in and off by default.
 - Tamper-evident audit trail with SHA-256 hash chaining plus verification and export.
 - Integrity watcher restricted to a configured watch root with path-traversal protection.
 - Secrets come from environment variables only; nothing secret is shipped to the frontend or written to logs.
@@ -272,11 +279,12 @@ See [docs/security/SECURITY_CONTROLS.md](docs/security/SECURITY_CONTROLS.md) and
 
 - Research demonstration only; no independent security audit, penetration test or compliance certification.
 - Automatic backups cover the SQLite development database. PostgreSQL deployments need their own `pg_dump` process.
-- Rate limiting and token/session checks are in-process; multi-instance deployments need a shared store.
+- The default rate limiter is in-process. Set `RATE_LIMIT_STORE=database` (Compose default) to share limits across instances; sessions are already stored in the database.
 - Access tokens are kept in browser local storage; a hardened deployment should use short-lived tokens with a BFF or secure cookie pattern.
-- Dependency audit requires `pip-audit` and was not run in this environment.
+- Supply-chain checks (`scripts/supply_chain_check.sh`) require `pip-audit` and were not run in this environment; the CI `audit` job is non-blocking.
 - The phishing dataset is small and curated; production precision and recall must be validated on institutional data.
 - Docker images were defined but not built in this environment (Docker was not installed on the development machine).
+- PostgreSQL and Docker paths are prepared (CI `postgres` job, `tests/test_platform_postgres.py`, `scripts/pg_backup.sh`) but were not run here because Docker and PostgreSQL were not installed.
 - Response actions are recorded and marked executed as a simulation; no external system is contacted.
 
 Full list in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
@@ -289,6 +297,8 @@ Full list in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 - [Incident playbook (victim and defender guidance)](docs/security/INCIDENT_PLAYBOOK.md)
 - [API reference](docs/api/API.md)
 - [Operations runbook](docs/operations/OPERATIONS.md)
+- [CI and deployment verification](docs/operations/CI_AND_DEPLOYMENT.md)
+- [Outbound SIEM export](docs/operations/EXPORT.md)
 - [Development status](DEVELOPMENT_STATUS.md)
 - [Security policy](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)

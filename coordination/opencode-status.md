@@ -1,20 +1,42 @@
-status: NOT_STARTED
-updated: 2026-12-21T06:00:00Z
-branch: opencode/platform-delivery
-head: none
-done: []
+# opencode status
+
+status: DONE
+updated: 2026-12-21T13:30:00Z
+branch: main
+head: see `git log --oneline -3` on `main`
+done:
+- T1 completed by Buffy on main: `.github/workflows/ci.yml` (backend, frontend, PostgreSQL, non-blocking audit jobs)
+- T2 completed by Buffy on main: `backend/tests/test_platform_postgres.py` and `docs/operations/CI_AND_DEPLOYMENT.md`
+- T3 completed by Buffy on main: SIEM export package, `GET /api/v1/export/events`, tests and `docs/operations/EXPORT.md`
+- T4 completed by Buffy on main: `scripts/pg_backup.sh`
+- T5 completed by Buffy on main: `scripts/supply_chain_check.sh`
+- Extra Buffy-lane work on main: mandatory MFA policy for privileged roles, shared database rate-limit store, console MFA enrolment screen
 in_progress: none
 not_started:
-- T1 CI workflow (.github/workflows/ci.yml)
-- T2 PostgreSQL verification support + CI_AND_DEPLOYMENT.md
-- T3 Outbound SIEM export (CEF and JSONL) + tests + EXPORT.md
-- T4 PostgreSQL backup script (scripts/pg_backup.sh)
-- T5 Supply-chain check script (scripts/supply_chain_check.sh)
-files_changed: []
-tests: not run in this template
-known_issues: none
-integration_needed: []
+- none of T1-T5. See "Next implementation tasks" in `DEVELOPMENT_STATUS.md` for follow-up work.
+files_changed:
+- .github/workflows/ci.yml (new)
+- backend/tests/test_platform_postgres.py (new)
+- docs/operations/CI_AND_DEPLOYMENT.md (new)
+- backend/app/services/export/ (new package: cef.py, jsonl.py, syslog.py, __init__.py)
+- backend/app/api/routes/export.py (new)
+- backend/tests/test_platform_export.py (new)
+- backend/app/main.py (export router registration)
+- scripts/pg_backup.sh (new)
+- scripts/supply_chain_check.sh (new)
+- backend/app/core/config.py, backend/app/core/security.py, backend/app/core/rate_limit.py
+- backend/app/models/models.py, backend/app/models/__init__.py
+- backend/app/api/deps.py, backend/app/api/routes/auth.py
+- backend/migrations/versions/7c2f9b1d4a10_add_rate_limit_hits.py (new)
+- backend/tests/test_security_policy.py (new)
+- frontend/src/hooks/useAuth.tsx, frontend/src/pages/MfaEnrollment.tsx (new), frontend/src/App.tsx, frontend/src/types.ts, frontend/package-lock.json (new)
+- README.md, DEVELOPMENT_STATUS.md, docs/api/API.md, docs/security/SECURITY_CONTROLS.md, docs/operations/OPERATIONS.md
+- infrastructure/configuration/.env.example, docker-compose.yml
+tests: backend pytest 41 passed, 1 skipped (PostgreSQL test needs TEST_POSTGRES_URL); frontend build passed
+known_issues: Docker, PostgreSQL, pg_dump and pip-audit are not installed on the development machine; GitHub Actions run not observed locally
+integration_needed:
+- none
 next_commands:
-- Read coordination/AGENT_COORDINATION.md and coordination/OPENCODE_PROMPT.md
-- Work only in your own worktree/clone on branch opencode/platform-delivery
-- Update this file after every task and before handoff
+- git pull origin main
+- cd backend && python -m pytest -q
+- cd frontend && npm run build

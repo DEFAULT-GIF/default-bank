@@ -8,6 +8,10 @@ keeps a handoff file so Buffy can take over at any time.
 You are **opencode**. You are working together with another coding agent, **Buffy**, on
 **DEFAULT BANK**, a defensive banking cybersecurity research platform.
 
+> **Update 2026-12-21:** Buffy already completed T1–T5 on `main`. Run `git pull origin main`
+> before you start. Do not redo T1–T5. If you have no new task, set `status: DONE` in
+> `coordination/opencode-status.md` and stop.
+
 - GitHub repo (public): `https://github.com/DEFAULT-GIF/default-bank`
 - Buffy's local folder: `C:/Users/User/.config/freebuff-desktop/local-projects/bbac4912-0383-4527-947a-627cfd9d4c04`
   — **never edit files in Buffy's folder.**

@@ -2,10 +2,24 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { api, getToken, setToken } from "../services/api";
 import type { ApiUser } from "../types";
 
+interface LoginResponse {
+  access_token: string;
+  user: ApiUser;
+  mfa_enrollment_required?: boolean;
+}
+
+interface MfaEnableResponse {
+  mfa_enabled: boolean;
+  user: ApiUser;
+  access_token?: string;
+}
+
 interface AuthState {
   user: ApiUser | null;
   loading: boolean;
+  mfaEnrollmentRequired: boolean;
   login: (email: string, password: string, totpCode?: string) => Promise<void>;
+  completeMfaEnrollment: (code: string) => Promise<void>;
   logout: () => Promise<void>;
   can: (...roles: string[]) => boolean;
 }
@@ -15,6 +29,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<ApiUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mfaEnrollmentRequired, setMfaEnrollmentRequired] = useState(false);
 
   useEffect(() => {
     const token = getToken();
@@ -23,10 +38,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     api<ApiUser>("/auth/me")
-      .then((me) => setUser(me))
+      .then((me) => {
+        setUser(me);
+        setMfaEnrollmentRequired(Boolean(me.mfa_enrollment_required));
+      })
       .catch(() => {
         setToken(null);
         setUser(null);
+        setMfaEnrollmentRequired(false);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -36,12 +55,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (totpCode) {
       body.totp_code = totpCode;
     }
-    const response = await api<{ access_token: string; user: ApiUser }>("/auth/login", {
+    const response = await api<LoginResponse>("/auth/login", {
       method: "POST",
       body,
     });
     setToken(response.access_token);
     setUser(response.user);
+    setMfaEnrollmentRequired(Boolean(response.mfa_enrollment_required));
+  }, []);
+
+  const completeMfaEnrollment = useCallback(async (code: string) => {
+    const response = await api<MfaEnableResponse>("/auth/mfa/enable", {
+      method: "POST",
+      body: { code },
+    });
+    if (response.access_token) {
+      setToken(response.access_token);
+      setUser(response.user);
+      setMfaEnrollmentRequired(false);
+    }
   }, []);
 
   const logout = useCallback(async () => {
@@ -52,6 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setToken(null);
     setUser(null);
+    setMfaEnrollmentRequired(false);
   }, []);
 
   const can = useCallback(
@@ -60,7 +93,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, can }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        mfaEnrollmentRequired,
+        login,
+        completeMfaEnrollment,
+        logout,
+        can,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

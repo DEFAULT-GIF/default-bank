@@ -202,6 +202,16 @@ class BackupRecord(Base):
     restore_result: Mapped[str] = mapped_column(String(255), default="")
 
 
+class RateLimitHit(Base):
+    """One request timestamp for the shared sliding-window rate limiter."""
+
+    __tablename__ = "rate_limit_hits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bucket_key: Mapped[str] = mapped_column("bucket_key", String(255), index=True)
+    ts: Mapped[float] = mapped_column(Float, index=True)
+
+
 class DrTestRecord(Base):
     __tablename__ = "dr_test_records"
 

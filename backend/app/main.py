@@ -14,6 +14,7 @@ from app.api.routes import (
     auth,
     dashboard,
     events,
+    export,
     identity,
     incidents,
     integrity,
@@ -115,6 +116,7 @@ def create_app() -> FastAPI:
         audit.router,
         recovery.router,
         simulation.router,
+        export.router,
     ):
         api.include_router(router)
     app.include_router(api)

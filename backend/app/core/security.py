@@ -61,9 +61,17 @@ def _b64url_decode(data: str) -> bytes:
 
 
 def create_access_token(
-    subject: str, role: str, token_version: int, jti: str | None = None
+    subject: str,
+    role: str,
+    token_version: int,
+    jti: str | None = None,
+    scope: str = "full",
 ) -> tuple[str, str, int]:
-    """Return (token, jti, expires_epoch)."""
+    """Return (token, jti, expires_epoch).
+
+    ``scope`` is ``full`` for normal sessions and ``mfa_setup`` for a restricted
+    session that may only complete MFA enrolment.
+    """
     settings = get_settings()
     now = int(time.time())
     exp = now + settings.access_token_minutes * 60
@@ -74,6 +82,7 @@ def create_access_token(
         "role": role,
         "ver": token_version,
         "jti": jti,
+        "scope": scope,
         "iat": now,
         "exp": exp,
         "iss": "default-bank",

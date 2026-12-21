@@ -5,6 +5,7 @@ export interface ApiUser {
   role: "admin" | "analyst" | "auditor" | "viewer";
   is_active: boolean;
   mfa_enabled: boolean;
+  mfa_enrollment_required?: boolean;
   last_login_at?: string | null;
   created_at?: string | null;
 }

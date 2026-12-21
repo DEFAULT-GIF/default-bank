@@ -57,7 +57,9 @@ The backend container runs `alembic upgrade head` before uvicorn starts.
 - SQLite: uses the online backup API, records SHA-256, restore test opens the copy read-only and
   runs `PRAGMA integrity_check`.
 - PostgreSQL: automatic backup is **not** implemented; the record is created as `failed` with an
-  explanatory note. Use `pg_dump` in your platform backup job and record the DR test.
+  explanatory note. Use `scripts/pg_backup.sh` (custom-format dump, SHA-256 checksum, `.meta`
+  JSON) in your platform backup job and record the DR test. See
+  `docs/operations/CI_AND_DEPLOYMENT.md` for usage, restore and verification steps.
 - Target RPO/RTO shown in the UI are configuration defaults (24h/4h); change them to match your
   institutional policy.
 
@@ -85,6 +87,11 @@ scripts/dependency_audit.sh
 
 Writes `backend/reports/dependency-audit.json` and is displayed in the Integrity module.
 If `pip-audit` is absent the script exits with a message and the module shows "not run".
+
+`scripts/supply_chain_check.sh` runs both `pip-audit` and `npm audit --omit=dev` and writes
+`backend/reports/dependency-audit.json` and `backend/reports/npm-audit.json`. It exits non-zero
+when a tool is missing or a finding is reported. Setup and CI details:
+`docs/operations/CI_AND_DEPLOYMENT.md`.
 
 ## 7. Audit trail
 
@@ -122,7 +129,8 @@ Victim-facing immediate steps are in `docs/security/INCIDENT_PLAYBOOK.md`.
 | Frontend shows "Cannot reach the backend API" | Backend running? `curl http://127.0.0.1:8000/health`; CORS includes the console origin; `VITE_API_URL` correct |
 | 401 on every call | Token expired or session revoked; sign in again |
 | 423 on login | Lockout after failed attempts; wait `LOGIN_LOCKOUT_MINUTES` or admin resets `locked_until` in DB |
-| 429 responses | Rate limit hit; tune `RATE_LIMIT_PER_MINUTE` / `AUTH_RATE_LIMIT_PER_MINUTE` or wait |
+| 429 responses | Rate limit hit; tune `RATE_LIMIT_PER_MINUTE` / `AUTH_RATE_LIMIT_PER_MINUTE`, check `RATE_LIMIT_STORE`, or wait |
+| 403 "MFA enrolment is required" | The role requires MFA (`MFA_REQUIRED_ROLES`) and the account has not enrolled yet; complete MFA setup or log in again with the code |
 | Backup says failed on PostgreSQL | Expected: automatic backup supports SQLite only |
 | Integrity check says file not found | Path must be relative to the watch root and exist |
 | Alembic "Can't locate revision" | Run from `backend/` where `alembic.ini` lives; check `migrations/versions` |
@@ -133,7 +141,36 @@ Logs: uvicorn stdout/stderr; the application does not log secrets or request bod
 
 ```bash
 scripts/test.sh                       # backend pytest suite
+TEST_POSTGRES_URL=postgresql+psycopg://... scripts/test.sh tests/test_platform_postgres.py
 cd frontend && npm run build          # TypeScript check + production build
 python simulation/runner/evaluate_phishing.py
 python simulation/runner/run_scenario.py --scenario all   # needs running backend
+scripts/supply_chain_check.sh         # pip-audit + npm audit reports
 ```
+
+## 12. Mandatory MFA policy
+
+- Set `MFA_REQUIRED_ROLES` (comma-separated). In production (`DB_ENV=production`) the default is
+  `admin,analyst`; in development the default is empty. Compose sets it to `admin,analyst`.
+- A user in a required role who has not enrolled gets a restricted session after the password
+  check. Only MFA setup/enable, profile and logout work; other routes return `403`.
+- After MFA is enabled the restricted session is upgraded to a full session and the console
+  continues. On later logins the TOTP code is required.
+- Required roles cannot disable MFA (`403`). To remove the requirement, change
+  `MFA_REQUIRED_ROLES` and restart the backend.
+
+## 13. Outbound SIEM export
+
+- Admin or auditor: `GET /api/v1/export/events?format=cef|jsonl` with optional `limit`, `module`
+  and `min_risk`. Every export writes an `export.events` audit entry.
+- Syslog forwarding over UDP is off by default. Set `SYSLOG_HOST` (and `SYSLOG_PORT`) and call
+  with `format=cef&forward=true` to send the exported lines.
+- See `docs/operations/EXPORT.md` for format details, escaping rules and limitations.
+
+## 14. CI, deployment and backup scripts
+
+- CI workflow: `.github/workflows/ci.yml` (backend tests, SQLite migration, phishing evaluation,
+  frontend build, PostgreSQL job, non-blocking dependency audit).
+- `scripts/pg_backup.sh`: PostgreSQL custom-format backup with checksum and metadata.
+- Setup, local equivalents and the "not verified here" list are in
+  `docs/operations/CI_AND_DEPLOYMENT.md`.

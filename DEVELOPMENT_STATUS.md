@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-21
+Last updated: 2026-12-21 (after completion of platform, CI, export and security-policy work)
 
 ## Completed components
 
@@ -16,21 +16,36 @@ Last updated: 2026-12-21
 | Response (incidents, recommendations, evidence, approval workflow) | Complete | Four-eyes approval; actions simulated |
 | Audit (hash chain, verify, export) | Complete | Tamper detection tested |
 | Recovery (backup, restore test, DR records, health) | Complete | SQLite automatic backup; PostgreSQL reports honestly that automatic backup is unsupported |
-| Security operations console (15 sections) | Complete | Real backend data, filters, search, pagination, drill-down, role-aware controls |
+| Security operations console (15 sections + MFA enrolment screen) | Complete | Real backend data, filters, search, pagination, drill-down, role-aware controls |
+| Mandatory MFA policy for privileged roles | Complete | `MFA_REQUIRED_ROLES` (default `admin,analyst` in production); restricted session until enrolment; MFA cannot be disabled for required roles |
+| Shared rate-limit store option | Complete | `RATE_LIMIT_STORE=database` stores windows in `rate_limit_hits`; memory fallback when the store is unavailable |
+| Outbound SIEM export (CEF and JSON Lines) | Complete | `GET /api/v1/export/events` admin/auditor only, audited, opt-in UDP syslog forwarding |
+| CI workflow | Written | `.github/workflows/ci.yml`: backend, frontend, PostgreSQL and non-blocking audit jobs |
+| PostgreSQL backup script | Complete | `scripts/pg_backup.sh` (dump, SHA-256, `.meta`); real `pg_dump` run not available here |
+| Supply-chain check script | Complete | `scripts/supply_chain_check.sh` (pip-audit, npm audit, JSON reports) |
 | Simulation scenarios (10) and runner CLI | Complete | `simulation/scenarios.json`, `simulation/runner/` |
 | Phishing evaluation dataset and CLI | Complete | 26 labeled URLs |
 | Alembic migrations | Complete | Initial schema, tested against a fresh SQLite database |
 | Docker Compose and Dockerfiles | Written, not built | Docker was not installed on the development machine |
+| CI/deployment and export documentation | Complete | `docs/operations/CI_AND_DEPLOYMENT.md`, `docs/operations/EXPORT.md` |
 | Documentation | Complete | README, architecture, threat model, security controls, API, operations, playbook |
 
 ## Incomplete or not verified
 
-- **Docker images / PostgreSQL runtime**: Dockerfiles and `docker-compose.yml` are written but were
-  not built or run in this environment. The PostgreSQL code path uses SQLAlchemy with the same
-  models and Alembic schema, but it was not executed here.
-- **Dependency vulnerability audit**: `scripts/dependency_audit.sh` requires `pip-audit`, which is
-  not installed in the project environment. No audit results are claimed; the INTEGRITY module
-  reports "not run" until a report exists.
+- **Docker images / PostgreSQL runtime**: Dockerfiles, `docker-compose.yml` and the `postgres` CI job
+  are written, but Docker and PostgreSQL were not available in this environment. The optional
+  `test_platform_postgres.py` test skips without `TEST_POSTGRES_URL`; it was not run here.
+- **Dependency vulnerability audit**: `scripts/dependency_audit.sh` and
+  `scripts/supply_chain_check.sh` require `pip-audit`, which is not installed in the project
+  environment, so the Python audit was not run and no Python audit results are claimed; the
+  INTEGRITY module reports "not run" until a report exists. The CI `audit` job is non-blocking.
+  `npm audit --omit=dev` **was** run locally: it first reported 2 advisories in
+  `react-router-dom` 6.x, so the dependency was upgraded to `react-router-dom` 7.18.8 (major
+  version), the frontend build passed, and the rerun reported 0 vulnerabilities.
+- **GitHub Actions run**: the workflow commands were run locally, but the workflow itself was not
+  observed on GitHub's runners from this machine.
+- **Real `pg_dump` backup**: the script error paths and output files were tested with a stub
+  `pg_dump`; a real PostgreSQL dump/restore was not run.
 - **Latency, throughput and availability benchmarks**: not measured, so not reported.
 - **Frontend/backend integration in an automated browser test**: the console build passes
   (`tsc --noEmit` and `vite build`) and was exercised manually through the preview; there is no
@@ -38,18 +53,25 @@ Last updated: 2026-12-21
 - **Email or chat notifications**: not implemented (no paid or external services are required).
 - **Refresh tokens / token rotation**: current design uses short-lived access tokens plus
   server-side session records and revocation; no refresh token flow.
+- **Syslog forwarding transport**: UDP only, no delivery guarantee or TLS; use a local relay for
+  reliable or encrypted delivery.
 
 ## Test results
 
 Command: `cd backend && python -m pytest` (2026-12-21)
 
-- **32 passed, 0 failed** (one environment deprecation warning from the HTTP test client).
+- **41 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
+  `TEST_POSTGRES_URL`; two environment deprecation warnings from the HTTP test client and Alembic).
 - Coverage areas: auth, MFA lifecycle, lockout, session revocation, RBAC, password policy,
-  event validation, identity/API/endpoint/transaction rules, risk rule weights, analyst feedback
-  metrics, audit chain validity and tamper detection, audit export, integrity baseline/check and
-  path-traversal protection, backup/restore test, incident workflow and four-eyes approval,
-  indicator matching, all simulation scenarios, correlation event creation, Alembic migration.
+  mandatory MFA policy (restricted enrolment session, session upgrade, MFA disable block),
+  database-backed shared rate limiter and fallback, event validation, identity/API/endpoint/
+  transaction rules, risk rule weights, analyst feedback metrics, audit chain validity and
+  tamper detection, audit export, integrity baseline/check and path-traversal protection,
+  backup/restore test, incident workflow and four-eyes approval, indicator matching, all
+  simulation scenarios, correlation event creation, Alembic migration, CEF/JSONL export,
+  export roles/filters/audit, syslog disabled by default and loopback UDP forwarding.
 - Frontend: `npm run build` (`tsc --noEmit && vite build`) succeeded.
+- Alembic: `upgrade head` applied to a fresh SQLite database (`e8cd85ea5813` → `7c2f9b1d4a10`).
 
 ### Phishing evaluation (measured)
 
@@ -80,7 +102,10 @@ correlation event (incident).
 
 ## Known defects and limitations
 
-- In-memory rate limiter is per process; multiple workers need a shared store.
+- The default in-memory rate limiter is per process; set `RATE_LIMIT_STORE=database` (Compose
+  default) for a shared store. The database delete-count-insert sequence is not fully atomic, so
+  a small overshoot is possible under simultaneous requests; use a gateway or Redis when strict
+  limits are required.
 - Access token is stored in `localStorage` in the console; an XSS bug would expose it.
 - Audit hash chain is per database; concurrent high-volume writers could contend on the last
   hash row (single-process SQLite development is fine).
@@ -94,11 +119,12 @@ correlation event (incident).
 
 ## Next implementation tasks
 
-1. Build and run the Docker Compose stack with PostgreSQL; add a CI job for both databases.
-2. Replace the in-memory limiter and session cache with a shared store for multi-instance use.
-3. Add automated browser integration tests for the console.
-4. Add SIEM/CEF or syslog export (outbound only, opt-in) for authorised environments.
-5. Add a 2FA-required policy for admin and analyst roles.
-6. Expand phishing dataset with independently sourced, license-compatible samples.
-7. Add configurable thresholds per tenant and change-management window integration.
-8. Add signed release artefacts and supply-chain checks (pip-audit, npm audit) to CI.
+1. Run the CI workflow on GitHub and the PostgreSQL test with a real database; build and run the
+   Docker Compose stack on a machine with Docker.
+2. Run `scripts/pg_backup.sh` against a real PostgreSQL instance and record a restore drill.
+3. Run `scripts/supply_chain_check.sh` after installing `pip-audit` and record the real results.
+4. Add automated browser integration tests for the console (including the MFA enrolment screen).
+5. Expand the phishing dataset with independently sourced, license-compatible samples.
+6. Add configurable thresholds per tenant and change-management window integration.
+7. Add signed release artefacts and attach the supply-chain reports to releases.
+8. Add a scheduled export/push option with retry for SIEM delivery (opt-in, still outbound only).

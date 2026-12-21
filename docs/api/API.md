@@ -21,7 +21,14 @@ Write access is always checked on the server.
 | DELETE | `/auth/sessions/{id}` | any (own) | Revoke an own session. |
 | POST | `/auth/mfa/setup` | any | Start TOTP enrolment; returns secret and otpauth URI. |
 | POST | `/auth/mfa/enable` | any | Enable MFA with a valid 6-digit code. |
-| POST | `/auth/mfa/disable` | any | Disable MFA (requires password). Emits a high-severity identity event. |
+| POST | `/auth/mfa/disable` | any | Disable MFA (requires password). Emits a high-severity identity event. Returns `403` when the role requires MFA. |
+
+Login response includes `mfa_required` and `mfa_enrollment_required`. When the user's role is
+listed in `MFA_REQUIRED_ROLES` (default `admin,analyst` when `DB_ENV=production`) and MFA is not
+yet enabled, the returned token is a restricted enrolment session: it can call `/auth/me`,
+`/auth/mfa/setup`, `/auth/mfa/enable` and `/auth/logout` only, and other routes return `403`.
+`/auth/mfa/enable` then returns a new full-scope `access_token` and revokes the restricted
+session. `GET /auth/me` includes `mfa_enrollment_required`.
 
 Example:
 
@@ -140,6 +147,12 @@ Event payload example:
 | GET | `/audit/verify` | A, U | Verify the hash chain. Returns `valid`, `entries`, `broken_at`, head hash. |
 | GET | `/audit/export?format=csv\|json` | A, U | Export up to 10,000 entries. The export itself is audited. |
 
+## Export (SIEM)
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/export/events` | A, U | Export stored events as `jsonl` (default) or `cef`. Query: `format`, `limit` (1–1000, default 100), `module`, `min_risk`, `forward`. Every export is audited as `export.events`. `forward=true` sends CEF lines over UDP syslog only when `SYSLOG_HOST` is set; otherwise returns `409`. See `docs/operations/EXPORT.md`. |
+
 ## Recovery
 
 | Method | Path | Roles | Description |
@@ -161,13 +174,14 @@ Event payload example:
 
 ## Error responses and rate limits
 
+- `400` bad request (for example syslog forwarding with a non-CEF format)
 - `401` invalid credentials / expired or revoked token
 - `403` role not allowed / four-eyes violation
 - `404` not found
 - `409` state conflict (duplicate indicator, action already decided)
 - `422` validation error
 - `423` account temporarily locked
-- `429` rate limit exceeded (with `Retry-After`; default 20/min auth, 240/min API per IP)
+- `429` rate limit exceeded (with `Retry-After`; default 20/min auth, 240/min API per IP; set `RATE_LIMIT_STORE=database` to share counters across instances)
 
 ## Security notes
 

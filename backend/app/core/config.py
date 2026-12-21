@@ -39,6 +39,10 @@ class Settings:
     seed_admin_password: str
     seed_demo_data: bool
     max_metadata_bytes: int
+    mfa_required_roles: list[str]
+    rate_limit_store: str
+    syslog_host: str
+    syslog_port: int
 
 
 @lru_cache(maxsize=1)
@@ -46,9 +50,14 @@ def get_settings() -> Settings:
     db_url = os.environ.get(
         "DATABASE_URL", f"sqlite:///{(BACKEND_DIR / 'default_bank.db').as_posix()}"
     )
+    environment = os.environ.get("DB_ENV", "development")
+    default_mfa_roles = "admin,analyst" if environment == "production" else ""
+    rate_limit_store = os.environ.get("RATE_LIMIT_STORE", "memory").strip().lower()
+    if rate_limit_store not in ("memory", "database"):
+        rate_limit_store = "memory"
     return Settings(
         app_name="DEFAULT BANK",
-        environment=os.environ.get("DB_ENV", "development"),
+        environment=environment,
         database_url=db_url,
         jwt_secret=os.environ.get("JWT_SECRET", "dev-only-change-me-before-any-real-use"),
         access_token_minutes=int(os.environ.get("ACCESS_TOKEN_MINUTES", "60")),
@@ -78,4 +87,8 @@ def get_settings() -> Settings:
         seed_admin_password=os.environ.get("SEED_ADMIN_PASSWORD", "ChangeMe!DefaultBank1"),
         seed_demo_data=os.environ.get("SEED_DEMO_DATA", "0") == "1",
         max_metadata_bytes=int(os.environ.get("MAX_METADATA_BYTES", "16384")),
+        mfa_required_roles=_csv(os.environ.get("MFA_REQUIRED_ROLES", default_mfa_roles)),
+        rate_limit_store=rate_limit_store,
+        syslog_host=os.environ.get("SYSLOG_HOST", "").strip(),
+        syslog_port=int(os.environ.get("SYSLOG_PORT", "514")),
     )

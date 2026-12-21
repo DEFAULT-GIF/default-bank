@@ -1,5 +1,10 @@
 # Agent Coordination — Buffy and opencode
 
+> **Current state (2026-12-21):** Buffy completed T1–T5 on `main` (see
+> `coordination/opencode-status.md`). opencode must start from an up-to-date `main`
+> (`git pull origin main`) and must not redo T1–T5. If no new task is assigned, stop with
+> `status: DONE`. Follow-up tasks are listed in `DEVELOPMENT_STATUS.md`.
+
 This file defines how two coding agents work on DEFAULT BANK at the same time without
 colliding, and how work is handed over when one agent stops.
 

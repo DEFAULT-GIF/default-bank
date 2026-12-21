@@ -137,7 +137,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     user.failed_attempts = 0
     user.locked_until = None
     user.last_login_at = now
-    token, jti, exp = create_access_token(user.id, user.role, user.token_version)
+    settings = get_settings()
+    mfa_required = user.role in settings.mfa_required_roles
+    scope = "mfa_setup" if (mfa_required and not user.mfa_enabled) else "full"
+    token, jti, exp = create_access_token(user.id, user.role, user.token_version, scope=scope)
     session = SessionRecord(
         user_id=user.id,
         jti=jti,
@@ -154,7 +157,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         action="auth.login_success",
         resource_type="session",
         resource_id=session.id,
-        details={"ip": ip},
+        details={"ip": ip, "scope": scope},
         ip_address=ip,
     )
     from app.schemas.schemas import EventIn
@@ -184,6 +187,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         "expires_at": iso_z(datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None)),
         "user": user_out(user),
         "mfa_enabled": user.mfa_enabled,
+        "mfa_required": mfa_required,
+        "mfa_enrollment_required": scope != "full",
     }
 
 
@@ -211,8 +216,11 @@ def logout(
 
 
 @router.get("/me")
-def me(user: User = Depends(get_current_user)) -> dict[str, Any]:
-    return user_out(user)
+def me(
+    claims: dict = Depends(get_token_claims),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return {**user_out(user), "mfa_enrollment_required": claims.get("scope", "full") != "full"}
 
 
 @router.get("/sessions")
@@ -271,6 +279,7 @@ def mfa_setup(request: Request, user: User = Depends(get_current_user), db: Sess
 def mfa_enable(
     payload: MfaEnableRequest,
     request: Request,
+    claims: dict = Depends(get_token_claims),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -304,7 +313,45 @@ def mfa_enable(
         ),
         actor="auth-service",
     )
-    return {"mfa_enabled": True, "user": user_out(user)}
+    result: dict[str, Any] = {"mfa_enabled": True, "user": user_out(user)}
+    if claims.get("scope", "full") != "full":
+        current = db.scalars(
+            select(SessionRecord).where(SessionRecord.jti == str(claims.get("jti", "")))
+        ).first()
+        if current is not None and current.revoked_at is None:
+            current.revoked_at = utcnow()
+        token, jti, exp = create_access_token(user.id, user.role, user.token_version)
+        ip = _client_ip(request)
+        upgrade = SessionRecord(
+            user_id=user.id,
+            jti=jti,
+            ip_address=ip,
+            user_agent=(request.headers.get("user-agent") or "")[:255],
+            expires_at=datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None),
+        )
+        db.add(upgrade)
+        db.flush()
+        record_audit(
+            db,
+            actor=user.email,
+            actor_role=user.role,
+            action="auth.mfa_session_upgraded",
+            resource_type="session",
+            resource_id=upgrade.id,
+            details={"ip": ip},
+            ip_address=ip,
+        )
+        db.commit()
+        result.update(
+            {
+                "access_token": token,
+                "token_type": "bearer",
+                "expires_at": iso_z(
+                    datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None)
+                ),
+            }
+        )
+    return result
 
 
 @router.post("/mfa/disable")
@@ -316,6 +363,12 @@ def mfa_disable(
 ) -> dict[str, Any]:
     if not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Password is not correct.")
+    settings = get_settings()
+    if user.role in settings.mfa_required_roles:
+        raise HTTPException(
+            status_code=403,
+            detail="MFA is required for your role and cannot be disabled.",
+        )
     if not user.mfa_enabled:
         raise HTTPException(status_code=409, detail="MFA is not enabled.")
     user.mfa_enabled = False

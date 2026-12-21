@@ -25,6 +25,10 @@ services:
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@defaultbank.local}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:5173}
+      MFA_REQUIRED_ROLES: ${MFA_REQUIRED_ROLES:-admin,analyst}
+      RATE_LIMIT_STORE: ${RATE_LIMIT_STORE:-database}
+      SYSLOG_HOST: ${SYSLOG_HOST:-}
+      SYSLOG_PORT: ${SYSLOG_PORT:-514}
     depends_on:
       db:
         condition: service_healthy

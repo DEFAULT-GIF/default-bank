@@ -13,6 +13,7 @@ import { Incidents } from "./pages/Incidents";
 import { Integrity } from "./pages/Integrity";
 import { Intelligence } from "./pages/Intelligence";
 import { Login } from "./pages/Login";
+import { MfaEnrollment } from "./pages/MfaEnrollment";
 import { Overview } from "./pages/Overview";
 import { Phishing } from "./pages/Phishing";
 import { Recovery } from "./pages/Recovery";
@@ -20,7 +21,7 @@ import { Risk } from "./pages/Risk";
 import { Transactions } from "./pages/Transactions";
 
 export default function App() {
-  const { user, loading } = useAuth();
+  const { user, loading, mfaEnrollmentRequired } = useAuth();
 
   if (loading) {
     return (
@@ -32,6 +33,10 @@ export default function App() {
 
   if (!user) {
     return <Login />;
+  }
+
+  if (mfaEnrollmentRequired) {
+    return <MfaEnrollment />;
   }
 
   return (
