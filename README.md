@@ -1,0 +1,298 @@
+# DEFAULT BANK
+
+Defensive banking cybersecurity research platform.
+
+DEFAULT BANK is an integrated, multi-layered security platform that helps financial
+institutions detect suspicious activity, identify phishing threats, monitor application
+integrity, analyse transaction anomalies and coordinate security incidents.
+
+> **Scope and safety notice**
+> - DEFAULT BANK is a **defensive research demonstration**. It is **not** certified for
+>   production banking use.
+> - It **never** connects to real financial systems, never executes real transactions and
+>   never takes actions against real accounts, networks or devices.
+> - It **never attacks back**. There is no offensive or retaliation code in this repository.
+> - Every demonstration event is stored with an `is_synthetic` flag so synthetic demo data is
+>   always separated from real platform telemetry.
+> - Production use requires independent security assessment, institutional authorisation,
+>   compliance review and operational approval.
+
+If you or your organisation are a **victim of fraud right now**, read
+[docs/security/INCIDENT_PLAYBOOK.md](docs/security/INCIDENT_PLAYBOOK.md) first. Contact your
+bank and the police immediately. Do not pay the attackers and do not try to hack them back.
+
+---
+
+## Table of contents
+
+- [What is implemented](#what-is-implemented)
+- [Architecture](#architecture)
+- [Detection rules](#detection-rules)
+- [Quick start](#quick-start)
+- [Docker Compose](#docker-compose)
+- [Controlled security testing](#controlled-security-testing)
+- [Tests and quality metrics](#tests-and-quality-metrics)
+- [Repository structure](#repository-structure)
+- [Security controls](#security-controls)
+- [Known limitations](#known-limitations)
+- [Documentation](#documentation)
+- [License](#license)
+
+---
+
+## What is implemented
+
+All twelve defensive modules are implemented as integrated backend services, exposed through
+a versioned REST API and a role-aware React console.
+
+| # | Module | Key capabilities |
+|---|--------|------------------|
+| A | **DEFAULT IDENTITY** | Login monitoring, TOTP MFA enrolment/verification, account lockout, device registration, session table with revocation, RBAC, audit trail |
+| B | **DEFAULT PHISHING** | Offline URL analysis (no fetching), brand and lookalike detection, suspicious TLD/IP/obfuscation indicators, message classification, confidence explanations |
+| C | **DEFAULT TRANSACTION** | Deterministic anomaly rules (amount, velocity, new beneficiary, off-hours, structuring, rapid drain), synthetic transaction simulation, explainable risk |
+| D | **DEFAULT INTEGRITY** | SHA-256 file baselines inside a watch root, change detection, configuration change rules, dependency advisory reporting (no fabricated results) |
+| E | **DEFAULT API** | API telemetry ingestion, auth-failure bursts, request floods, validation-failure bursts, probe-pattern detection, 5xx spike detection |
+| F | **DEFAULT NETWORK** | Network telemetry ingestion, large outbound transfer detection, restricted ports, indicator matching, connection bursts, DNS anomalies |
+| G | **DEFAULT ENDPOINT** | Endpoint telemetry ingestion, suspicious process metadata rules, unsigned binary detection, device posture, endpoint integrity |
+| H | **DEFAULT INTELLIGENCE** | Threat indicator management, cross-module entity correlation (`INTL-CORR`), entity timelines, indicator matching for network rules |
+| I | **DEFAULT RISK** | Central deterministic risk engine, configurable rule weights, factor-by-factor explanations, correlation, analyst feedback and false-positive metrics |
+| J | **DEFAULT RESPONSE** | Automatic and manual incidents, classifications, severity, assignment, status tracking, evidence preservation, recommendations, four-eyes approval of response actions (simulated execution) |
+| K | **DEFAULT AUDIT** | Hash-chained tamper-evident audit trail, search, chain verification, CSV/JSON export |
+| L | **DEFAULT RECOVERY** | SQLite backup creation with checksum, restore verification, DR test records, backup health, system health |
+
+Every module feeds one unified event pipeline and one risk engine.
+
+## Architecture
+
+```
+DATA SOURCES (API telemetry, identity, transactions, integrity checks, simulation)
+        |
+EVENT INGESTION            POST /api/v1/events/ingest, module endpoints
+        |
+VALIDATION AND NORMALISATION   Pydantic schema, module/category registry, size limits
+        |
+EVENT STORAGE              security_events (SQLite or PostgreSQL via SQLAlchemy)
+        |
+DETECTION ENGINE           deterministic rules (app/detection/rules.py)
+        |
+EVENT CORRELATION          cross-module correlation per entity (INTELLIGENCE)
+        |
+RISK ENGINE                weighted probabilistic OR, explanations (RISK)
+        |
+INCIDENT MANAGEMENT        auto-open, update, evidence, recommendations (RESPONSE)
+        |
+SECURITY OPERATIONS CONSOLE    React + TypeScript dashboard (15 sections)
+```
+
+More detail: [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) and
+[docs/architecture/THREAT_MODEL.md](docs/architecture/THREAT_MODEL.md).
+
+## Detection rules
+
+36 deterministic rules plus the correlation rule `INTL-CORR`:
+
+- Identity: `ID-001` failed login burst, `ID-002` suspicious login location, `ID-003` new device login, `ID-004` MFA disabled, `ID-005` privilege escalation, `ID-006` unusual device registration.
+- Phishing: `PH-001` brand impersonation, `PH-002` lookalike domain, `PH-003` suspicious TLD, `PH-004` IP literal host, `PH-005` obfuscated URL, `PH-006` credential keywords on untrusted domain, `PH-007` social-engineering message.
+- Transaction: `TX-001` high value, `TX-002` velocity, `TX-003` new beneficiary high value, `TX-004` unusual hour, `TX-005` structuring, `TX-006` rapid account drain (total outflow above 10 lakh within 5 minutes).
+- Integrity: `IN-001` sensitive config change, `IN-002` file integrity mismatch, `IN-003` vulnerable dependency.
+- API security: `AP-001` auth failure burst, `AP-002` request flood, `AP-003` input validation burst, `AP-004` probe/injection pattern, `AP-005` server error spike.
+- Network: `NW-001` large outbound transfer, `NW-002` suspicious destination port, `NW-003` known malicious indicator, `NW-004` connection burst, `NW-005` DNS anomaly.
+- Endpoint: `EP-001` suspicious process metadata, `EP-002` unsigned binary, `EP-003` low endpoint posture, `EP-004` endpoint integrity violation.
+- Intelligence: `INTL-CORR` cross-module correlation for one entity within the correlation window.
+
+Risk scoring: each hit has a base score and confidence. A configurable weight (0–3) scales
+the score. Multiple hits combine with a probabilistic OR:
+`score = 100 * (1 - Π(1 - s_i / 100))`. Levels: low < 25, medium < 50, high < 75, critical ≥ 75.
+An event with score ≥ 70 opens (or joins) an incident.
+
+## Quick start
+
+Requirements: Python 3.12, Node.js 20+ (or 22+).
+
+### 1. Backend
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\python.exe   Linux/macOS: .venv/bin/python
+python -m pip install -r backend/requirements.txt
+
+cd backend
+python -m alembic upgrade head        # apply database migrations (optional on SQLite dev)
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+- API: http://127.0.0.1:8000
+- Interactive API docs: http://127.0.0.1:8000/api/docs
+- Health: http://127.0.0.1:8000/health
+
+The first start creates an administrator from `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`.
+Default development values are `admin@defaultbank.local` / `ChangeMe!DefaultBank1`.
+**Change them before any shared use.** All configuration variables are listed in
+[infrastructure/configuration/.env.example](infrastructure/configuration/.env.example).
+
+Local development uses SQLite (`backend/default_bank.db`). Set `DATABASE_URL` to a PostgreSQL
+URL such as `postgresql+psycopg://defaultbank:password@localhost:5432/default_bank` for
+PostgreSQL.
+
+### 2. Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:5173 and sign in. The console reads `VITE_API_URL` (default
+`http://127.0.0.1:8000/api/v1`).
+
+### 3. Run the scenario runner
+
+```bash
+python simulation/runner/run_scenario.py --list
+python simulation/runner/run_scenario.py --scenario all --entity demo-1
+```
+
+Scenarios can also be started from **Administration → Controlled security testing**.
+
+### 4. Evaluate the phishing analyzer
+
+```bash
+python simulation/runner/evaluate_phishing.py
+```
+
+## Docker Compose
+
+Docker Compose runs PostgreSQL, the backend and the frontend as separate services.
+Create a `.env` file first (see `.env.example`), then:
+
+```bash
+docker compose up --build
+```
+
+`JWT_SECRET` and `SEED_ADMIN_PASSWORD` are required by the compose file. The backend container
+runs `alembic upgrade head` before starting uvicorn. Ports bind to `127.0.0.1` only.
+
+## Controlled security testing
+
+`simulation/scenarios.json` defines ten synthetic scenarios:
+
+| Scenario | Module | Demonstrates |
+|----------|--------|--------------|
+| `suspicious_login` | identity | high-risk country change + new device |
+| `unusual_device_registration` | identity | MFA disabled + unknown device registrations |
+| `phishing_brand` | phishing | brand impersonation URL |
+| `domain_impersonation` | phishing | lookalike domain |
+| `transaction_drain` | transaction | 10 lakh+ drained to a new beneficiary within 5 minutes |
+| `api_burst` | api_security | auth failure burst, request flood, probe paths |
+| `config_change` | integrity | unauthorized sensitive config change, file hash mismatch |
+| `endpoint_malware` | endpoint | credential-theft tool metadata, unsigned binary, weak posture |
+| `network_exfil` | network | large outbound flow to a restricted port |
+| `correlated_campaign` | intelligence | one entity across identity, phishing and transaction modules |
+
+All scenario events are stored with `is_synthetic = true`. Real platform activity (sign-ins,
+role changes, MFA changes, integrity checks) is stored with `is_synthetic = false`.
+
+Testing must happen only against owned or explicitly authorised systems. This project
+contains no code for credential theft, phishing delivery, exploitation, malware or attacks
+against real institutions.
+
+## Tests and quality metrics
+
+```bash
+cd backend
+python -m pytest
+```
+
+The suite covers authentication, MFA, lockout, RBAC, event validation, detection rules, risk
+weighting, feedback metrics, correlation, incident workflow and four-eyes approval, audit chain
+verification and tamper detection, integrity baselines and path-traversal protection, backup
+and restore tests, phishing analysis, simulation scenarios and Alembic migrations.
+
+Current status on the development machine (2026-12-21): **32 tests passed**.
+
+Offline phishing evaluation on the curated dataset (`simulation/datasets/phishing_urls.jsonl`,
+26 labeled URLs, flagged at risk ≥ 25): **precision 1.0, recall 1.0, false-positive rate 0.0**
+(TP 14, FP 0, FN 0, TN 12). This is a small curated dataset, not a production benchmark; see
+[DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for the limitations.
+
+Processing latency, throughput and availability benchmarks have **not** been measured and are
+not claimed.
+
+## Repository structure
+
+```
+backend/
+  app/
+    core/          configuration, database, security (hashing, tokens, TOTP), rate limit
+    api/           dependencies (RBAC) and route modules
+    models/        SQLAlchemy models
+    schemas/       Pydantic validation schemas
+    events/        constants, ingestion pipeline
+    detection/     rule engine and deterministic rules
+    services/      summary aggregation, simulation loader
+    modules/       identity, phishing, transaction, integrity, api_security, network,
+                   endpoint, intelligence, risk, response, audit, recovery
+  migrations/      Alembic environment and initial schema
+  tests/           pytest suite
+frontend/
+  src/             React + TypeScript console (pages, components, hooks, services, types)
+simulation/
+  scenarios.json   synthetic scenario definitions
+  datasets/        labeled phishing URL dataset
+  runner/          scenario runner and phishing evaluation CLI
+infrastructure/
+  docker/          backend and frontend Dockerfiles, nginx config
+  configuration/   .env.example
+docs/
+  architecture/    architecture and threat model
+  security/        security controls and incident playbook
+  operations/      operations runbook
+  api/             API reference
+scripts/           helper scripts (tests, dependency audit, dev servers)
+```
+
+## Security controls
+
+- PBKDF2-HMAC-SHA256 password hashing with per-user salt (600,000 iterations default) and a password policy.
+- HS256 signed access tokens with session records, expiry, revocation and per-user token versioning.
+- TOTP-based MFA (RFC 6238) with enrolment, enable and disable flows; MFA changes create identity events.
+- Account lockout after repeated failed logins; failed attempts are recorded.
+- Role-based access control: `admin`, `analyst`, `auditor`, `viewer`; enforced server-side on every route.
+- Four-eyes approval for consequential response actions; requester cannot approve their own action; execution is simulated only.
+- Strict request validation (Pydantic), metadata size limits, entity ID character allow-list.
+- Sliding-window rate limiting (stricter for `/auth/*`), secure HTTP headers, CORS allow-list.
+- Tamper-evident audit trail with SHA-256 hash chaining plus verification and export.
+- Integrity watcher restricted to a configured watch root with path-traversal protection.
+- Secrets come from environment variables only; nothing secret is shipped to the frontend or written to logs.
+
+See [docs/security/SECURITY_CONTROLS.md](docs/security/SECURITY_CONTROLS.md) and
+[SECURITY.md](SECURITY.md).
+
+## Known limitations
+
+- Research demonstration only; no independent security audit, penetration test or compliance certification.
+- Automatic backups cover the SQLite development database. PostgreSQL deployments need their own `pg_dump` process.
+- Rate limiting and token/session checks are in-process; multi-instance deployments need a shared store.
+- Access tokens are kept in browser local storage; a hardened deployment should use short-lived tokens with a BFF or secure cookie pattern.
+- Dependency audit requires `pip-audit` and was not run in this environment.
+- The phishing dataset is small and curated; production precision and recall must be validated on institutional data.
+- Docker images were defined but not built in this environment (Docker was not installed on the development machine).
+- Response actions are recorded and marked executed as a simulation; no external system is contacted.
+
+Full list in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+
+## Documentation
+
+- [Architecture](docs/architecture/ARCHITECTURE.md)
+- [Threat model](docs/architecture/THREAT_MODEL.md)
+- [Security controls](docs/security/SECURITY_CONTROLS.md)
+- [Incident playbook (victim and defender guidance)](docs/security/INCIDENT_PLAYBOOK.md)
+- [API reference](docs/api/API.md)
+- [Operations runbook](docs/operations/OPERATIONS.md)
+- [Development status](DEVELOPMENT_STATUS.md)
+- [Security policy](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,176 @@
+# DEFAULT BANK — API Reference
+
+Base URL: `http://127.0.0.1:8000/api/v1`
+Interactive docs: `/api/docs` (OpenAPI at `/api/openapi.json`)
+Health: `GET /health` and `GET /api/v1/health` (no authentication)
+
+All endpoints except `/health` and `/auth/login` need:
+`Authorization: Bearer <access_token>`
+
+Roles: **A** = admin, **N** = analyst, **U** = auditor, **V** = viewer.
+Write access is always checked on the server.
+
+## Authentication
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| POST | `/auth/login` | public | Email, password, optional `totp_code`. Creates a session and returns a bearer token. Locks after 5 failures. |
+| POST | `/auth/logout` | any | Revokes the current session. |
+| GET | `/auth/me` | any | Current user profile. |
+| GET | `/auth/sessions` | any | Own recent sessions. |
+| DELETE | `/auth/sessions/{id}` | any (own) | Revoke an own session. |
+| POST | `/auth/mfa/setup` | any | Start TOTP enrolment; returns secret and otpauth URI. |
+| POST | `/auth/mfa/enable` | any | Enable MFA with a valid 6-digit code. |
+| POST | `/auth/mfa/disable` | any | Disable MFA (requires password). Emits a high-severity identity event. |
+
+Example:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@defaultbank.local","password":"ChangeMe!DefaultBank1"}'
+```
+
+## Users (admin)
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/users` | A | List users. |
+| POST | `/users` | A | Create user (`email`, `full_name`, `password`, `role`). |
+| PATCH | `/users/{id}` | A | Change role, active flag or name. Role changes emit a `privilege_change` event; sessions invalidated. |
+
+## Events
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| POST | `/events/ingest` | A, N | Validate, normalise, store, detect, assess, correlate and open incidents. |
+| GET | `/events` | any | Filters: `module`, `category`, `severity`, `status`, `entity_id`, `synthetic`, `min_risk`, `q`, `start`, `end`, `page`, `page_size`. |
+| GET | `/events/{id}` | any | Event + latest assessment + linked incidents. |
+| PATCH | `/events/{id}/status` | A, N | Set investigation status. |
+| GET | `/modules/{module}/summary` | any | Aggregated module summary and 24h timeline. |
+
+Event payload example:
+
+```json
+{
+  "source_module": "identity",
+  "category": "login_failure",
+  "severity": "low",
+  "entity_id": "user:acct-1001",
+  "title": "Failed login",
+  "metadata": {"reason": "bad_password", "ip": "198.51.100.10"},
+  "is_synthetic": true
+}
+```
+
+## Dashboard
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/dashboard/overview` | any | Counts, severity/module distributions, risk levels, 24h timeline, top entities, latest events/incidents, feedback summary. |
+
+## Phishing
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| POST | `/phishing/analyze-url` | A, N | Offline URL analysis; creates a `url_analysis` event. Never fetches. |
+| POST | `/phishing/reports` | A, N | Message report; creates a `message_report` event. |
+
+## Identity
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/identity/devices` | any | List devices (optional `entity_id`). |
+| POST | `/identity/devices` | A, N | Register/update a device; emits `device_registration`. |
+| GET | `/identity/sessions` | A | All recent sessions. |
+| POST | `/identity/sessions/{id}/revoke` | A | Revoke any session. |
+
+## Transactions
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| POST | `/transactions/simulate` | A, N | Synthetic transaction only; never moves funds. |
+
+## Integrity
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/integrity/status` | any | Baselines, open findings, dependency report. |
+| POST | `/integrity/baselines` | A | Build/refresh baseline for `paths` (inside watch root). |
+| POST | `/integrity/check` | A, N | Compare watched files with baselines; emits `file_change` events. |
+| GET | `/integrity/dependency-report` | any | Last local audit report or `available: false`. |
+
+## Intelligence
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/intelligence/indicators` | any | Filters `indicator_type`, `status`, `q`, pagination. |
+| POST | `/intelligence/indicators` | A, N | Add threat indicator (duplicates return 409). |
+| DELETE | `/intelligence/indicators/{id}` | A, N | Retire indicator. |
+| GET | `/intelligence/entities/{entity_id}/timeline` | any | All events for one entity across modules. |
+
+## Risk
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/risk/overview` | any | Distribution, metrics, top rules, recent assessments. |
+| GET | `/risk/assessments` | any | Filters `level`, `false_positive`, pagination. |
+| POST | `/risk/assessments/{id}/feedback` | A, N | Record true/false positive label and note. |
+| GET | `/risk/rules` | any | Rule catalogue with weight and enabled flag. |
+| PATCH | `/risk/rules/{rule_id}` | A | Change weight (0–3) or enabled flag. Audited. |
+| GET | `/risk/metrics` | any | Analyst-labeled metrics. |
+
+## Incidents (response)
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/incidents` | any | Filters `status`, `severity`, `q`, pagination. |
+| POST | `/incidents` | A, N | Create manual incident. |
+| GET | `/incidents/{id}` | any | Incident with actions and evidence events. |
+| PATCH | `/incidents/{id}` | A, N | Status, severity, assignee (must be an active user email), description. |
+| POST | `/incidents/{id}/actions` | A, N | Request a response action (pending approval). |
+| POST | `/incidents/{id}/actions/{action_id}/decision` | A | Approve or reject. Requester cannot decide own request. |
+| POST | `/incidents/{id}/actions/{action_id}/execute` | A | Execute an approved action (simulated; audited). |
+
+## Audit
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/audit` | A, U | Filters `actor`, `action`, `q`, `start`, `end`, pagination. |
+| GET | `/audit/verify` | A, U | Verify the hash chain. Returns `valid`, `entries`, `broken_at`, head hash. |
+| GET | `/audit/export?format=csv\|json` | A, U | Export up to 10,000 entries. The export itself is audited. |
+
+## Recovery
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/recovery/status` | any | Backup health, last backup, last restore test, DR tests, health. |
+| GET | `/recovery/health` | any | Live system health. |
+| GET | `/recovery/backups` | any | Backup records. |
+| POST | `/recovery/backups` | A | Run backup (SQLite dev database; reports failure honestly otherwise). |
+| POST | `/recovery/backups/{id}/restore-test` | A | Verify checksum and SQLite integrity; creates a recovery event. |
+| GET | `/recovery/dr-tests` | any | DR test records. |
+| POST | `/recovery/dr-tests` | A | Record a DR test. |
+
+## Simulation
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/simulation/scenarios` | any | Scenario catalogue with event counts. |
+| POST | `/simulation/run` | A, N | Run a scenario; returns ingested events, detections, correlation and incidents. |
+
+## Error responses and rate limits
+
+- `401` invalid credentials / expired or revoked token
+- `403` role not allowed / four-eyes violation
+- `404` not found
+- `409` state conflict (duplicate indicator, action already decided)
+- `422` validation error
+- `423` account temporarily locked
+- `429` rate limit exceeded (with `Retry-After`; default 20/min auth, 240/min API per IP)
+
+## Security notes
+
+- Tokens are stateless-signed but checked against the `sessions` table on each request.
+- Request bodies are validated before any handler runs.
+- Never put real customer data, credentials or card numbers in this demonstration environment.
