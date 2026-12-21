@@ -102,8 +102,10 @@ def create_incident(
     risk_score: float,
     recommendations: list[str],
     evidence: list[dict[str, Any]],
+    organization_id: str | None = None,
 ) -> Incident:
     incident = Incident(
+        organization_id=organization_id,
         incident_number=_next_incident_number(db),
         title=title,
         description=description,
@@ -128,12 +130,18 @@ def handle_event_incident(db: Session, event: SecurityEvent) -> Incident | None:
         return None
     cutoff = utcnow() - timedelta(minutes=30)
     open_statuses = ("open", "triaged", "investigating", "contained")
+    org_filter = (
+        Incident.organization_id.is_(None)
+        if event.organization_id is None
+        else Incident.organization_id == event.organization_id
+    )
     existing = db.scalars(
         select(Incident)
         .where(
             Incident.entity_id == event.entity_id,
             Incident.status.in_(open_statuses),
             Incident.updated_at >= cutoff,
+            org_filter,
         )
         .order_by(Incident.updated_at.desc())
         .limit(1)
@@ -174,6 +182,7 @@ def handle_event_incident(db: Session, event: SecurityEvent) -> Incident | None:
         risk_score=event.risk_score,
         recommendations=recommendations_for(event.source_module),
         evidence=[evidence_item],
+        organization_id=event.organization_id,
     )
     return incident
 

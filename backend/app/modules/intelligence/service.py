@@ -39,6 +39,11 @@ def build_correlation_event(db: Session, event: SecurityEvent) -> SecurityEvent 
     window = timedelta(minutes=settings.correlation_window_minutes)
     since = event.timestamp - window
     until = event.timestamp + timedelta(seconds=5)
+    org_filter = (
+        SecurityEvent.organization_id.is_(None)
+        if event.organization_id is None
+        else SecurityEvent.organization_id == event.organization_id
+    )
     rows = list(
         db.scalars(
             select(SecurityEvent)
@@ -47,6 +52,7 @@ def build_correlation_event(db: Session, event: SecurityEvent) -> SecurityEvent 
                 SecurityEvent.timestamp >= since,
                 SecurityEvent.timestamp <= until,
                 SecurityEvent.source_module != "intelligence",
+                org_filter,
             )
             .order_by(SecurityEvent.timestamp.asc())
             .limit(200)
@@ -62,6 +68,7 @@ def build_correlation_event(db: Session, event: SecurityEvent) -> SecurityEvent 
             SecurityEvent.category == "correlation",
             SecurityEvent.timestamp >= since,
             SecurityEvent.timestamp <= until,
+            org_filter,
         )
     ).first()
     if existing is not None:
@@ -91,6 +98,7 @@ def build_correlation_event(db: Session, event: SecurityEvent) -> SecurityEvent 
         },
         is_synthetic=synthetic,
         created_by="correlation-engine",
+        organization_id=event.organization_id,
     )
 
 

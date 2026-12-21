@@ -33,6 +33,7 @@ def ingest_event(
     payload: EventIn,
     actor: str = "system",
     allow_correlation: bool = True,
+    organization_id: str | None = None,
 ) -> IngestResult:
     timestamp = to_naive_utc(payload.timestamp) if payload.timestamp is not None else utcnow()
     event = SecurityEvent(
@@ -48,6 +49,7 @@ def ingest_event(
         metadata_=payload.metadata,
         is_synthetic=payload.is_synthetic,
         created_by=actor,
+        organization_id=organization_id,
     )
     try:
         db.add(event)
@@ -61,6 +63,7 @@ def ingest_event(
         if allow_correlation:
             correlated = build_correlation_event(db, event)
             if correlated is not None:
+                correlated.organization_id = organization_id
                 db.add(correlated)
                 db.flush()
                 assess_event(db, correlated, correlation_hits(correlated))

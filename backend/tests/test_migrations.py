@@ -29,6 +29,8 @@ def test_alembic_upgrade_head_creates_schema(tmp_path, monkeypatch):
     finally:
         connection.close()
     expected = {
+        "organizations",
+        "rate_limit_hits",
         "users",
         "sessions",
         "security_events",

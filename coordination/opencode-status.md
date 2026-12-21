@@ -32,7 +32,8 @@ files_changed:
 - frontend/src/hooks/useAuth.tsx, frontend/src/pages/MfaEnrollment.tsx (new), frontend/src/App.tsx, frontend/src/types.ts, frontend/package-lock.json (new)
 - README.md, DEVELOPMENT_STATUS.md, docs/api/API.md, docs/security/SECURITY_CONTROLS.md, docs/operations/OPERATIONS.md
 - infrastructure/configuration/.env.example, docker-compose.yml
-tests: backend pytest 41 passed, 1 skipped (PostgreSQL test needs TEST_POSTGRES_URL); frontend build passed; GitHub Actions CI run 50747777529 passed all 4 jobs (backend, frontend, postgres, audit)
+tests: backend pytest 45 passed, 1 skipped (PostgreSQL test needs TEST_POSTGRES_URL); frontend build passed; previous CI workflow run passed all 4 jobs (backend, frontend, postgres, audit)
+extra_2026_12_21: self-signup with admin approval, bank/office organization application + approval/suspension, isolated organization portal, register rate limit, request body size cap, MFA production default includes org roles
 known_issues: Docker, local PostgreSQL, pg_dump and pip-audit are not installed on the development machine; CI postgres job verified PostgreSQL migration and round-trip; Docker Compose stack and real pg_dump backup not run
 integration_needed:
 - none

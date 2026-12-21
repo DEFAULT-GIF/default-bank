@@ -17,7 +17,10 @@ Last updated: 2026-12-21 (after completion of platform, CI, export and security-
 | Audit (hash chain, verify, export) | Complete | Tamper detection tested |
 | Recovery (backup, restore test, DR records, health) | Complete | SQLite automatic backup; PostgreSQL reports honestly that automatic backup is unsupported |
 | Security operations console (15 sections + MFA enrolment screen) | Complete | Real backend data, filters, search, pagination, drill-down, role-aware controls |
-| Mandatory MFA policy for privileged roles | Complete | `MFA_REQUIRED_ROLES` (default `admin,analyst` in production); restricted session until enrolment; MFA cannot be disabled for required roles |
+| Mandatory MFA policy for privileged roles | Complete | `MFA_REQUIRED_ROLES` (default `admin,analyst,org_admin,org_analyst` in production); restricted session until enrolment; MFA cannot be disabled for required roles |
+| Self-service sign-up | Complete | `POST /auth/register` creates an inactive read-only viewer; platform admin activates it |
+| Bank/office workspaces | Complete | Organization application, admin approval/suspension, isolated organization portal with `org_admin`, `org_analyst`, `org_viewer` |
+| Request-abuse protection | Complete | Per-IP sliding windows, stricter registration limit, 64 KiB body cap (`MAX_REQUEST_BYTES`), optional shared database store, account lockout |
 | Shared rate-limit store option | Complete | `RATE_LIMIT_STORE=database` stores windows in `rate_limit_hits`; memory fallback when the store is unavailable |
 | Outbound SIEM export (CEF and JSON Lines) | Complete | `GET /api/v1/export/events` admin/auditor only, audited, opt-in UDP syslog forwarding |
 | CI workflow | Written | `.github/workflows/ci.yml`: backend, frontend, PostgreSQL and non-blocking audit jobs |
@@ -63,7 +66,7 @@ Last updated: 2026-12-21 (after completion of platform, CI, export and security-
 
 Command: `cd backend && python -m pytest` (2026-12-21)
 
-- **41 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
+- **45 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
   `TEST_POSTGRES_URL`; two environment deprecation warnings from the HTTP test client and Alembic).
 - Coverage areas: auth, MFA lifecycle, lockout, session revocation, RBAC, password policy,
   mandatory MFA policy (restricted enrolment session, session upgrade, MFA disable block),
@@ -72,9 +75,13 @@ Command: `cd backend && python -m pytest` (2026-12-21)
   tamper detection, audit export, integrity baseline/check and path-traversal protection,
   backup/restore test, incident workflow and four-eyes approval, indicator matching, all
   simulation scenarios, correlation event creation, Alembic migration, CEF/JSONL export,
-  export roles/filters/audit, syslog disabled by default and loopback UDP forwarding.
+  export roles/filters/audit, syslog disabled by default and loopback UDP forwarding,
+  self-signup pending approval, organization application/approval/suspension, organization
+  tenant isolation (events, incidents, users), org role limits, registration rate limit,
+  registration disabled option and oversized request rejection.
 - Frontend: `npm run build` (`tsc --noEmit && vite build`) succeeded.
-- Alembic: `upgrade head` applied to a fresh SQLite database (`e8cd85ea5813` → `7c2f9b1d4a10`).
+- Alembic: `upgrade head` applied to a fresh SQLite database (`e8cd85ea5813` → `7c2f9b1d4a10`
+  → `9b4d2e6f8a11`).
 - CI on GitHub Actions: run 50747777529 on commit `1d66dae` passed all jobs (`backend`,
   `frontend`, `postgres`, `audit`). The `postgres` job applied the migration and passed the
   round-trip test against a PostgreSQL 16 service container.
@@ -122,6 +129,12 @@ correlation event (incident).
 - Console pages for some modules share one generic module dashboard; no per-module chart
   customisation beyond the responsive table, summary cards, timeline and rule tables.
 - The audit page has no date-range picker in the UI (the API supports `start` and `end`).
+- Self-signup has no email verification; an inactive account waits for platform admin approval.
+- Organization isolation is enforced in the API layer with `organization_id` on users, events
+  and incidents and a shared database. Threat indicators remain platform-wide. A dedicated
+  database per organization or PostgreSQL row-level security is not implemented.
+- The body size guard checks the `Content-Length` header; production deployments should also put
+  a reverse proxy or API gateway in front to enforce limits for chunked requests.
 
 ## Next implementation tasks
 
@@ -134,3 +147,6 @@ correlation event (incident).
 6. Add configurable thresholds per tenant and change-management window integration.
 7. Add signed release artefacts and attach the supply-chain reports to releases.
 8. Add a scheduled export/push option with retry for SIEM delivery (opt-in, still outbound only).
+9. Add email verification or invite links for sign-up and organization staff accounts.
+10. Add PostgreSQL row-level security or a database per organization for large multi-tenant
+    deployments, and per-organization threat indicators.

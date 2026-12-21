@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Badge, Card, Empty, ErrorBox, Spinner, formatTime } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { api } from "../services/api";
-import type { ApiUser } from "../types";
+import type { ApiUser, Organization } from "../types";
 
 interface Scenario {
   name: string;
@@ -19,6 +19,9 @@ export function Admin() {
   const [users, setUsers] = useState<ApiUser[]>([]);
   const [usersError, setUsersError] = useState("");
   const [userMessage, setUserMessage] = useState("");
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [orgError, setOrgError] = useState("");
+  const [orgMessage, setOrgMessage] = useState("");
   const [newUser, setNewUser] = useState({ email: "", full_name: "", password: "", role: "viewer" });
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [scenarioError, setScenarioError] = useState("");
@@ -35,9 +38,18 @@ export function Admin() {
       .catch((err) => setUsersError(err.message));
   }, [admin]);
 
+  const loadOrganizations = useCallback(() => {
+    if (!admin) return;
+    setOrgError("");
+    api<{ items: Organization[] }>("/organizations")
+      .then((data) => setOrganizations(data.items))
+      .catch((err) => setOrgError(err.message));
+  }, [admin]);
+
   useEffect(() => {
     loadUsers();
-  }, [loadUsers, tick]);
+    loadOrganizations();
+  }, [loadUsers, loadOrganizations, tick]);
 
   useEffect(() => {
     api<{ items: Scenario[] }>("/simulation/scenarios")
@@ -65,6 +77,21 @@ export function Admin() {
       setTick((value) => value + 1);
     } catch (err: any) {
       setUserMessage(err.message);
+    }
+  };
+
+  const updateOrganization = async (target: Organization, status: string) => {
+    setOrgMessage("");
+    try {
+      await api(`/organizations/${target.id}`, { method: "PATCH", body: { status } });
+      setOrgMessage(
+        status === "active"
+          ? `Approved ${target.name}. Waiting organization administrators are now active.`
+          : `Updated ${target.name} to ${status}. Organization sessions are revoked for suspended or rejected organizations.`
+      );
+      setTick((value) => value + 1);
+    } catch (err: any) {
+      setOrgMessage(err.message ?? "Could not update the organization.");
     }
   };
 
@@ -199,6 +226,71 @@ export function Admin() {
               </div>
             </details>
           </div>
+        )}
+      </Card>
+
+      <Card
+        title="Organizations (banks and offices)"
+        subtitle="Approve or suspend organization applications. Approving activates waiting organization administrators. Suspending or rejecting disables all organization users and revokes their sessions."
+      >
+        {!admin ? (
+          <div className="error-box">Organization administration requires the admin role.</div>
+        ) : (
+          <>
+            {orgError && <ErrorBox message={orgError} onRetry={loadOrganizations} />}
+            {orgMessage && <div className="result-box">{orgMessage}</div>}
+            {organizations.length === 0 && !orgError ? (
+              <Empty text="No organizations have applied yet." />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Organization</th>
+                      <th>Contact</th>
+                      <th>Status</th>
+                      <th className="num">Users</th>
+                      <th>Applied</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {organizations.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <strong>{item.name}</strong>
+                          <div className="mono small muted">{item.slug}</div>
+                        </td>
+                        <td className="small">{item.contact_email}</td>
+                        <td><Badge value={item.status} /></td>
+                        <td className="num">{item.user_count ?? "—"}</td>
+                        <td className="small nowrap">{formatTime(item.created_at)}</td>
+                        <td>
+                          <div className="row gap wrap">
+                            {(item.status === "pending" || item.status === "suspended" || item.status === "rejected") && (
+                              <button className="btn btn-primary btn-sm" onClick={() => updateOrganization(item, "active")}>
+                                Approve
+                              </button>
+                            )}
+                            {item.status === "pending" && (
+                              <button className="btn btn-danger btn-sm" onClick={() => updateOrganization(item, "rejected")}>
+                                Reject
+                              </button>
+                            )}
+                            {item.status === "active" && (
+                              <button className="btn btn-danger btn-sm" onClick={() => updateOrganization(item, "suspended")}>
+                                Suspend
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
       </Card>
 

@@ -1,6 +1,7 @@
 """Authentication routes: login, logout, MFA (TOTP), sessions."""
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -9,24 +10,28 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_token_claims
-from app.api.serializers import session_out, user_out
+from app.api.serializers import organization_out, session_out, user_out
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import (
     create_access_token,
     generate_totp_secret,
+    hash_password,
+    password_policy_errors,
     totp_provisioning_uri,
     verify_password,
     verify_totp,
 )
 from app.core.utils import iso_z, utcnow
 from app.events.pipeline import ingest_event
-from app.models import SessionRecord, User
+from app.models import Organization, SessionRecord, User
 from app.modules.audit.service import record_audit
 from app.schemas.schemas import (
     LoginRequest,
     MfaDisableRequest,
     MfaEnableRequest,
+    OrganizationApplyRequest,
+    RegisterRequest,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -121,7 +126,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if user.locked_until is not None and user.locked_until > now:
         raise HTTPException(status_code=423, detail="Account is temporarily locked after repeated failures.")
     if not user.is_active:
-        raise HTTPException(status_code=403, detail="Account is disabled. Contact an administrator.")
+        raise HTTPException(
+            status_code=403,
+            detail="Account is not active. Wait for administrator approval or contact an administrator.",
+        )
 
     if not verify_password(payload.password, user.hashed_password):
         _failed_login(db, request, user, reason="bad_password")
@@ -189,6 +197,110 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         "mfa_enabled": user.mfa_enabled,
         "mfa_required": mfa_required,
         "mfa_enrollment_required": scope != "full",
+    }
+
+
+def _unique_org_slug(db: Session, name: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:100] or "org"
+    candidate = base
+    suffix = 2
+    while db.scalars(select(Organization).where(Organization.slug == candidate)).first() is not None:
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+    return candidate
+
+
+@router.post("/register", status_code=201)
+def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    settings = get_settings()
+    if not settings.registration_enabled:
+        raise HTTPException(status_code=403, detail="Registration is closed.")
+    ip = _client_ip(request)
+    errors = password_policy_errors(payload.password)
+    if errors:
+        raise HTTPException(status_code=422, detail=" ".join(errors))
+    existing = db.scalars(select(User).where(User.email == payload.email)).first()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Email is already registered.")
+    user = User(
+        email=payload.email,
+        full_name=payload.full_name,
+        hashed_password=hash_password(payload.password),
+        role="viewer",
+        is_active=False,
+    )
+    db.add(user)
+    db.flush()
+    record_audit(
+        db,
+        actor=user.email,
+        action="auth.register",
+        resource_type="user",
+        resource_id=user.id,
+        details={"status": "pending_approval", "ip": ip},
+        ip_address=ip,
+    )
+    db.commit()
+    return {
+        "status": "pending_approval",
+        "message": "Account created. A platform administrator must activate it before you can sign in.",
+    }
+
+
+@router.post("/register-organization", status_code=201)
+def register_organization(
+    payload: OrganizationApplyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    settings = get_settings()
+    if not settings.registration_enabled:
+        raise HTTPException(status_code=403, detail="Registration is closed.")
+    ip = _client_ip(request)
+    errors = password_policy_errors(payload.admin_password)
+    if errors:
+        raise HTTPException(status_code=422, detail=" ".join(errors))
+    existing = db.scalars(select(User).where(User.email == payload.admin_email)).first()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Email is already registered.")
+    organization = Organization(
+        name=payload.organization_name,
+        slug=_unique_org_slug(db, payload.organization_name),
+        contact_email=payload.contact_email,
+        status="pending",
+        notes=payload.notes,
+    )
+    db.add(organization)
+    db.flush()
+    admin_user = User(
+        email=payload.admin_email,
+        full_name=payload.admin_full_name,
+        hashed_password=hash_password(payload.admin_password),
+        role="org_admin",
+        is_active=False,
+        organization_id=organization.id,
+    )
+    db.add(admin_user)
+    db.flush()
+    record_audit(
+        db,
+        actor=admin_user.email,
+        action="organization.applied",
+        resource_type="organization",
+        resource_id=organization.id,
+        details={
+            "organization_name": organization.name,
+            "slug": organization.slug,
+            "status": "pending",
+            "ip": ip,
+        },
+        ip_address=ip,
+    )
+    db.commit()
+    return {
+        "status": "pending_approval",
+        "organization": organization_out(organization),
+        "message": "Application received. A platform administrator must approve the organization and activate the account.",
     }
 
 

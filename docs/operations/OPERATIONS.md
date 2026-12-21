@@ -174,3 +174,25 @@ scripts/supply_chain_check.sh         # pip-audit + npm audit reports
 - `scripts/pg_backup.sh`: PostgreSQL custom-format backup with checksum and metadata.
 - Setup, local equivalents and the "not verified here" list are in
   `docs/operations/CI_AND_DEPLOYMENT.md`.
+
+## 15. Accounts, sign-up and bank/office organizations
+
+- **Self-sign-up**: a person uses **Create account** on the login page. The account is created
+  as an inactive `viewer`. An administrator opens **Administration → Users and roles** and
+  enables the account (and optionally changes the role). Nothing else is granted automatically.
+- **Bank/office application**: a bank or office uses **Register bank / office** on the login
+  page. This creates a `pending` organization and an inactive `org_admin` user.
+- **Approval**: an administrator opens **Administration → Organizations** and selects
+  **Approve** or **Reject**. Approving activates waiting `org_admin` accounts and records the
+  approver. The organization administrator signs in, completes MFA when required, and adds
+  staff (`org_analyst`, `org_viewer`, `org_admin`) from the organization portal.
+- **Suspension**: **Suspend** disables all users of the organization and revokes their sessions
+  immediately. **Approve** again reactivates the waiting organization administrator.
+- **Isolation**: organization accounts only use the organization portal and only see their own
+  organization's events, incidents and users. Platform routes return `403` for them.
+- **Settings**: `REGISTRATION_ENABLED` (default `1`; set `0` to close sign-up), `REGISTER_RATE_LIMIT_PER_MINUTE`
+  (default `5` per IP per minute), `MAX_REQUEST_BYTES` (default `65536`), and add
+  `org_admin,org_analyst` to `MFA_REQUIRED_ROLES` when organization staff must use MFA
+  (production default includes them).
+- **Audit actions**: `auth.register`, `organization.applied`, `organization.updated`,
+  `org.event.ingested`, `org.user.created`, `org.user.updated`.

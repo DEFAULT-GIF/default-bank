@@ -43,6 +43,9 @@ class Settings:
     rate_limit_store: str
     syslog_host: str
     syslog_port: int
+    registration_enabled: bool
+    register_rate_limit_per_minute: int
+    max_request_bytes: int
 
 
 @lru_cache(maxsize=1)
@@ -51,7 +54,9 @@ def get_settings() -> Settings:
         "DATABASE_URL", f"sqlite:///{(BACKEND_DIR / 'default_bank.db').as_posix()}"
     )
     environment = os.environ.get("DB_ENV", "development")
-    default_mfa_roles = "admin,analyst" if environment == "production" else ""
+    default_mfa_roles = (
+        "admin,analyst,org_admin,org_analyst" if environment == "production" else ""
+    )
     rate_limit_store = os.environ.get("RATE_LIMIT_STORE", "memory").strip().lower()
     if rate_limit_store not in ("memory", "database"):
         rate_limit_store = "memory"
@@ -91,4 +96,7 @@ def get_settings() -> Settings:
         rate_limit_store=rate_limit_store,
         syslog_host=os.environ.get("SYSLOG_HOST", "").strip(),
         syslog_port=int(os.environ.get("SYSLOG_PORT", "514")),
+        registration_enabled=os.environ.get("REGISTRATION_ENABLED", "1") == "1",
+        register_rate_limit_per_minute=int(os.environ.get("REGISTER_RATE_LIMIT_PER_MINUTE", "5")),
+        max_request_bytes=int(os.environ.get("MAX_REQUEST_BYTES", "65536")),
     )

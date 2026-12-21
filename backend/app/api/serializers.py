@@ -11,6 +11,7 @@ from app.models import (
     DrTestRecord,
     Incident,
     IncidentAction,
+    Organization,
     RiskAssessment,
     SecurityEvent,
     SessionRecord,
@@ -25,10 +26,26 @@ def user_out(user: User) -> dict[str, Any]:
         "email": user.email,
         "full_name": user.full_name,
         "role": user.role,
+        "organization_id": user.organization_id,
         "is_active": user.is_active,
         "mfa_enabled": user.mfa_enabled,
         "last_login_at": iso_z(user.last_login_at),
         "created_at": iso_z(user.created_at),
+    }
+
+
+def organization_out(organization: Organization) -> dict[str, Any]:
+    return {
+        "id": organization.id,
+        "name": organization.name,
+        "slug": organization.slug,
+        "contact_email": organization.contact_email,
+        "status": organization.status,
+        "notes": organization.notes,
+        "created_at": iso_z(organization.created_at),
+        "updated_at": iso_z(organization.updated_at),
+        "approved_at": iso_z(organization.approved_at),
+        "approved_by": organization.approved_by,
     }
 
 
@@ -50,6 +67,7 @@ def event_out(event: SecurityEvent) -> dict[str, Any]:
         "confidence": event.confidence,
         "investigation_status": event.investigation_status,
         "is_synthetic": event.is_synthetic,
+        "organization_id": event.organization_id,
         "detection_factors": event.detection_factors or [],
         "created_by": event.created_by,
     }
@@ -104,6 +122,7 @@ def incident_out(
         "assigned_to": incident.assigned_to,
         "entity_id": incident.entity_id,
         "risk_score": incident.risk_score,
+        "organization_id": incident.organization_id,
         "created_at": iso_z(incident.created_at),
         "updated_at": iso_z(incident.updated_at),
         "closed_at": iso_z(incident.closed_at),

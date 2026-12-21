@@ -7,14 +7,19 @@ Health: `GET /health` and `GET /api/v1/health` (no authentication)
 All endpoints except `/health` and `/auth/login` need:
 `Authorization: Bearer <access_token>`
 
-Roles: **A** = admin, **N** = analyst, **U** = auditor, **V** = viewer.
+Platform roles: **A** = admin, **N** = analyst, **U** = auditor, **V** = viewer.
+Organization portal roles: **OA** = org_admin, **ON** = org_analyst, **OV** = org_viewer.
+Organization accounts can only use `/api/v1/org/*` and `/auth/*`; all platform routes return `403`.
+Platform accounts cannot use `/api/v1/org/*`.
 Write access is always checked on the server.
 
 ## Authentication
 
 | Method | Path | Roles | Description |
 |--------|------|-------|-------------|
-| POST | `/auth/login` | public | Email, password, optional `totp_code`. Creates a session and returns a bearer token. Locks after 5 failures. |
+| POST | `/auth/login` | public | Email, password, optional `totp_code`. Creates a session and returns a bearer token. Locks after 5 failures. Inactive accounts get `403`. |
+| POST | `/auth/register` | public | Self-sign-up (`email`, `full_name`, `password`). Creates an **inactive viewer** account; a platform admin must activate it. Returns `201` with `status: pending_approval`. Rate limit: `REGISTER_RATE_LIMIT_PER_MINUTE` per IP (default 5/min). |
+| POST | `/auth/register-organization` | public | Bank/office application (`organization_name`, `contact_email`, `admin_full_name`, `admin_email`, `admin_password`, optional `notes`). Creates a pending organization and an inactive `org_admin` user. Returns `201`. Same registration rate limit. |
 | POST | `/auth/logout` | any | Revokes the current session. |
 | GET | `/auth/me` | any | Current user profile. |
 | GET | `/auth/sessions` | any | Own recent sessions. |
@@ -44,7 +49,31 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/auth/login \
 |--------|------|-------|-------------|
 | GET | `/users` | A | List users. |
 | POST | `/users` | A | Create user (`email`, `full_name`, `password`, `role`). |
-| PATCH | `/users/{id}` | A | Change role, active flag or name. Role changes emit a `privilege_change` event; sessions invalidated. |
+| PATCH | `/users/{id}` | A | Change role, active flag or name. Role changes emit a `privilege_change` event; sessions invalidated. Use this to activate self-registered accounts. |
+
+## Organizations (platform admin)
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/organizations` | A | List organizations; optional `status` filter (`pending`, `active`, `suspended`, `rejected`). |
+| GET | `/organizations/{id}` | A | Organization details plus its users. |
+| PATCH | `/organizations/{id}` | A | Set `status` and/or `notes`. `active` activates waiting organization administrators and records `approved_by`/`approved_at`. `suspended` or `rejected` disables all organization users and revokes their sessions. Audited as `organization.updated`. |
+
+## Organization portal
+
+All routes require an active organization and full session scope. Every query is limited to the
+caller's `organization_id`; other organizations' records return `404` or are not listed.
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/org/me` | OA, ON, OV | Organization profile, own counts, latest events and incidents. |
+| GET | `/org/events` | OA, ON, OV | Own events; filters `module`, `min_risk`, `page`, `page_size`. |
+| POST | `/org/events/ingest` | OA, ON | Ingest an event through the same pipeline, tagged with the caller's organization. Audited as `org.event.ingested`. |
+| GET | `/org/incidents` | OA, ON, OV | Own incidents; filters `status`, `severity`, pagination. |
+| GET | `/org/incidents/{id}` | OA, ON, OV | Own incident with actions and own evidence events; other organizations get `404`. |
+| GET | `/org/users` | OA | Own organization users. |
+| POST | `/org/users` | OA | Create staff account in the same organization (`role`: `org_admin`, `org_analyst`, `org_viewer`). Audited as `org.user.created`. |
+| PATCH | `/org/users/{id}` | OA | Change role, active flag or name inside the same organization. Cannot change own role or disable self; at least one active `org_admin` is required. Audited as `org.user.updated`. |
 
 ## Events
 
@@ -175,13 +204,14 @@ Event payload example:
 ## Error responses and rate limits
 
 - `400` bad request (for example syslog forwarding with a non-CEF format)
+- `413` request body is larger than `MAX_REQUEST_BYTES` (default 65536 bytes)
 - `401` invalid credentials / expired or revoked token
 - `403` role not allowed / four-eyes violation
 - `404` not found
 - `409` state conflict (duplicate indicator, action already decided)
 - `422` validation error
 - `423` account temporarily locked
-- `429` rate limit exceeded (with `Retry-After`; default 20/min auth, 240/min API per IP; set `RATE_LIMIT_STORE=database` to share counters across instances)
+- `429` rate limit exceeded (with `Retry-After`; default 20/min auth, 5/min registration, 240/min API per IP; set `RATE_LIMIT_STORE=database` to share counters across instances)
 
 ## Security notes
 

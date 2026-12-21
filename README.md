@@ -62,6 +62,14 @@ a versioned REST API and a role-aware React console.
 
 Every module feeds one unified event pipeline and one risk engine.
 
+### Accounts, sign-up and bank/office workspaces
+
+- **Self-service sign-up**: the login page has a **Create account** form (`POST /api/v1/auth/register`). New accounts are created as inactive read-only viewers. A platform administrator must activate them before the first sign-in.
+- **Bank/office registration**: the login page has a **Register bank / office** form (`POST /api/v1/auth/register-organization`). It creates a pending organization and a pending `org_admin` account. A platform administrator approves or rejects the application from **Administration → Organizations**.
+- **Organization portal**: approved organizations get an isolated workspace. Roles are `org_admin`, `org_analyst` and `org_viewer`. Organization accounts can only call `/api/v1/org/*` routes and only see their own organization's events, incidents and users. All platform routes return `403` for them, and platform accounts cannot use the organization portal.
+- **Approval and suspension**: approving an organization activates waiting organization administrators. Suspending or rejecting an organization disables all its users and revokes their sessions immediately. Every action is audited.
+- **Abuse protection**: in addition to the shared rate limiter and account lockout, sign-up endpoints have a stricter per-IP limit (`REGISTER_RATE_LIMIT_PER_MINUTE`, default 5/min), request bodies are capped (`MAX_REQUEST_BYTES`, default 65536), and registration can be closed with `REGISTRATION_ENABLED=0`.
+
 ## Architecture
 
 ```
@@ -210,7 +218,7 @@ weighting, feedback metrics, correlation, incident workflow and four-eyes approv
 verification and tamper detection, integrity baselines and path-traversal protection, backup
 and restore tests, phishing analysis, simulation scenarios and Alembic migrations.
 
-Current status on the development machine (2026-12-21): **41 tests passed, 1 skipped** (the skipped
+Current status on the development machine (2026-12-21): **45 tests passed, 1 skipped** (the skipped
 PostgreSQL test needs `TEST_POSTGRES_URL`; see
 [docs/operations/CI_AND_DEPLOYMENT.md](docs/operations/CI_AND_DEPLOYMENT.md)).
 
@@ -265,7 +273,10 @@ scripts/           helper scripts (tests, dev servers, dependency audit, supply-
 - PBKDF2-HMAC-SHA256 password hashing with per-user salt (600,000 iterations default) and a password policy.
 - HS256 signed access tokens with session records, expiry, revocation and per-user token versioning.
 - TOTP-based MFA (RFC 6238) with enrolment, enable and disable flows; MFA changes create identity events.
-- Mandatory MFA policy: roles in `MFA_REQUIRED_ROLES` (default `admin,analyst` when `DB_ENV=production`) get only a restricted session after password login until they enrol TOTP; MFA cannot be disabled for those roles.
+- Mandatory MFA policy: roles in `MFA_REQUIRED_ROLES` (default `admin,analyst,org_admin,org_analyst` when `DB_ENV=production`) get only a restricted session after password login until they enrol TOTP; MFA cannot be disabled for those roles.
+- Safe sign-up: new self-registered accounts are inactive viewers until a platform administrator activates them; registration has its own per-IP limit and can be disabled.
+- Organization isolation: bank and office accounts belong to one organization, cannot use platform routes, and portal queries are scoped by `organization_id`. Suspending an organization deactivates its users and revokes sessions.
+- Request-abuse guards: all `/api/*` traffic is rate limited per IP (stricter for `/auth/*` and `/auth/register*`), request bodies over `MAX_REQUEST_BYTES` (default 64 KiB) return `413`, and the rate store can be shared through the database.
 - Account lockout after repeated failed logins; failed attempts are recorded.
 - Role-based access control: `admin`, `analyst`, `auditor`, `viewer`; enforced server-side on every route.
 - Four-eyes approval for consequential response actions; requester cannot approve their own action; execution is simulated only.
@@ -290,6 +301,10 @@ See [docs/security/SECURITY_CONTROLS.md](docs/security/SECURITY_CONTROLS.md) and
 - Docker images were defined but not built in this environment (Docker was not installed on the development machine).
 - PostgreSQL and Docker paths are prepared (CI `postgres` job, `tests/test_platform_postgres.py`, `scripts/pg_backup.sh`) but were not run here because Docker and PostgreSQL were not installed.
 - Response actions are recorded and marked executed as a simulation; no external system is contacted.
+- Sign-up has no email verification; accounts stay inactive until a platform administrator approves them. Organization approval is also manual.
+- Organization isolation uses `organization_id` scoping in the API layer and a shared database. Threat indicators are platform-wide, not per organization. A dedicated database per organization or row-level security is not implemented.
+- The request body limit checks the `Content-Length` header; put a reverse proxy or API gateway in front of production deployments to enforce limits for chunked or header-less requests.
+- UDP syslog forwarding has no delivery guarantee and no TLS; use a local relay when reliability or encryption is required.
 
 Full list in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 

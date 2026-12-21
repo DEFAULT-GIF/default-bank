@@ -11,6 +11,21 @@ from app.core.database import Base
 from app.core.utils import new_id, utcnow
 
 
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(255))
+    slug: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    contact_email: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -19,6 +34,9 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(255), default="")
     hashed_password: Mapped[str] = mapped_column(String(512))
     role: Mapped[str] = mapped_column(String(32), default="viewer")
+    organization_id: Mapped[str | None] = mapped_column(
+        ForeignKey("organizations.id"), nullable=True, index=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -62,6 +80,9 @@ class SecurityEvent(Base):
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
     investigation_status: Mapped[str] = mapped_column(String(24), default="new")
     is_synthetic: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    organization_id: Mapped[str | None] = mapped_column(
+        ForeignKey("organizations.id"), nullable=True, index=True
+    )
     detection_factors: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     created_by: Mapped[str] = mapped_column(String(128), default="system")
 
@@ -105,6 +126,9 @@ class Incident(Base):
     assigned_to: Mapped[str | None] = mapped_column(String(128), nullable=True)
     entity_id: Mapped[str] = mapped_column(String(128), default="", index=True)
     risk_score: Mapped[float] = mapped_column(Float, default=0.0)
+    organization_id: Mapped[str | None] = mapped_column(
+        ForeignKey("organizations.id"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

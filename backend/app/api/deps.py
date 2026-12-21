@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.core.utils import utcnow
-from app.models import SessionRecord, User
+from app.models import Organization, SessionRecord, User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -62,6 +62,11 @@ def require_roles(*roles: str) -> Callable[..., User]:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="MFA enrolment is required before you can use this feature.",
             )
+        if user.organization_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Organization accounts can only use the organization portal.",
+            )
         if user.role not in roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -76,3 +81,35 @@ require_admin = require_roles("admin")
 require_analyst = require_roles("admin", "analyst")
 require_auditor = require_roles("admin", "auditor")
 require_any = require_roles("admin", "analyst", "auditor", "viewer")
+
+
+def require_org_roles(*roles: str) -> Callable[..., User]:
+    def dependency(
+        user: User = Depends(get_current_user),
+        claims: dict = Depends(get_token_claims),
+        db: Session = Depends(get_db),
+    ) -> User:
+        if claims.get("scope", "full") != "full":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="MFA enrolment is required before you can use this feature.",
+            )
+        if user.organization_id is None or user.role not in roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Organization portal access is not allowed for this account.",
+            )
+        organization = db.get(Organization, user.organization_id)
+        if organization is None or organization.status != "active":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Organization is not active. Contact the platform administrator.",
+            )
+        return user
+
+    return dependency
+
+
+require_org_admin = require_org_roles("org_admin")
+require_org_analyst = require_org_roles("org_admin", "org_analyst")
+require_org_any = require_org_roles("org_admin", "org_analyst", "org_viewer")

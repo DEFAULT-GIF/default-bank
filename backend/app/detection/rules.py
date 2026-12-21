@@ -60,11 +60,17 @@ def _recent(
 ) -> list[SecurityEvent]:
     since = event.timestamp - timedelta(minutes=minutes)
     until = event.timestamp + timedelta(seconds=5)
+    org_filter = (
+        SecurityEvent.organization_id.is_(None)
+        if event.organization_id is None
+        else SecurityEvent.organization_id == event.organization_id
+    )
     stmt = select(SecurityEvent).where(
         SecurityEvent.entity_id == (entity_id or event.entity_id),
         SecurityEvent.timestamp >= since,
         SecurityEvent.timestamp <= until,
         SecurityEvent.id != event.id,
+        org_filter,
     )
     if category:
         stmt = stmt.where(SecurityEvent.category == category)

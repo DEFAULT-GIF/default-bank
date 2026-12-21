@@ -9,12 +9,17 @@ This table maps platform controls to where they are implemented and how they are
 | Account lockout | `User.failed_attempts`, `locked_until`, `LOGIN_MAX_FAILURES`, `LOGIN_LOCKOUT_MINUTES` | `test_lockout_after_repeated_failures` |
 | MFA (TOTP, RFC 6238) | `generate_totp_secret`, `totp_code`, `verify_totp`, `/auth/mfa/*` | `test_mfa_lifecycle` |
 | Mandatory MFA policy for privileged roles | `MFA_REQUIRED_ROLES`; restricted `mfa_setup` token scope; `require_roles` rejects restricted sessions; MFA disable blocked for required roles | `test_mfa_required_policy_for_privileged_roles` |
+| Safe self-sign-up | `/auth/register` creates an inactive viewer; platform admin activation required; password policy; audited as `auth.register` | `test_self_signup_requires_admin_approval` |
+| Organization tenant isolation | `organization_id` on users, events and incidents; org accounts blocked from platform routes (`require_roles`); portal queries scoped (`require_org_roles`, `/org/*`); cross-org IDs return `404` | `test_organization_apply_approval_and_tenant_isolation` |
+| Organization lifecycle control | Platform admin approval/suspension/rejection; approved org admins activated; suspended org users deactivated and `token_version` bumped; audited | Same organization test |
 | Session lifecycle and revocation | `sessions` table, `jti` claim, expiry, `revoked_at`, `token_version` | `test_logout_revokes_session` |
 | Signed tokens with expiry | HS256 JWT created/validated with stdlib HMAC; issuer and alg checked | `test_unauthenticated_and_bad_token` |
 | Role-based access control | `app/api/deps.py` `require_admin/analyst/auditor/any` | `test_rbac_permissions`, admin-only tests |
 | Least privilege defaults | Read-only default role `viewer`; write routes require analyst/admin | RBAC tests |
 | Strict input validation | Pydantic schemas; module/category registry; metadata size; entity allow-list | `test_event_validation_rules` |
-| Rate limiting | Sliding window middleware; auth limit 20/min, API limit 240/min per IP; optional shared database store (`RATE_LIMIT_STORE=database`) with in-memory fallback | `test_database_rate_limiter_is_shared_across_instances`, `test_database_rate_limiter_limits_http_requests`, fallback test; not load-tested |
+| Rate limiting | Sliding window middleware; auth limit 20/min, registration 5/min, API limit 240/min per IP; optional shared database store (`RATE_LIMIT_STORE=database`) with in-memory fallback | `test_database_rate_limiter_is_shared_across_instances`, `test_database_rate_limiter_limits_http_requests`, `test_registration_rate_limit_and_closed_option`, fallback test; not load-tested |
+| Request body size cap | Middleware rejects `Content-Length` above `MAX_REQUEST_BYTES` (default 65536) with `413` | `test_oversized_request_body_is_rejected` |
+| Registration switch | `REGISTRATION_ENABLED=0` closes sign-up and organization applications (`403`) | `test_registration_rate_limit_and_closed_option` |
 | Outbound export controls | Admin/auditor only; every export audited; CEF escaping; syslog off by default and opt-in per request | `test_platform_export.py` |
 | Secure HTTP headers | Middleware: nosniff, DENY frame, no-referrer, CSP, permissions policy, no-store, HSTS in production | `test_login_me_and_security_headers` |
 | CORS allow-list | `CORSMiddleware` with `CORS_ORIGINS` | Configuration |
@@ -40,6 +45,9 @@ This table maps platform controls to where they are implemented and how they are
 
 - Tokens in browser local storage can be stolen if an XSS bug exists.
 - The default in-memory rate limiter is per process. `RATE_LIMIT_STORE=database` shares it across instances, but delete-count-insert is not fully atomic (small overshoot possible under simultaneous requests).
+- Registration and organization approval are manual; there is no email verification. Self-registered accounts stay inactive until activated.
+- Organization isolation is row-level scoping in the API and a shared database. Threat indicators are platform-wide. There is no separate database or PostgreSQL row-level security per organization.
+- The body size guard relies on `Content-Length`; chunked or header-less requests need a reverse proxy limit.
 - UDP syslog forwarding has no delivery guarantee and no TLS; use a local relay when reliability or encryption is required.
 - No email/pager alerting; incident visibility requires the console.
 - Detection quality depends on the rules and thresholds; institution-specific tuning and

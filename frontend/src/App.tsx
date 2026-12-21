@@ -14,6 +14,7 @@ import { Integrity } from "./pages/Integrity";
 import { Intelligence } from "./pages/Intelligence";
 import { Login } from "./pages/Login";
 import { MfaEnrollment } from "./pages/MfaEnrollment";
+import { OrganizationPortal } from "./pages/OrganizationPortal";
 import { Overview } from "./pages/Overview";
 import { Phishing } from "./pages/Phishing";
 import { Recovery } from "./pages/Recovery";
@@ -37,6 +38,10 @@ export default function App() {
 
   if (mfaEnrollmentRequired) {
     return <MfaEnrollment />;
+  }
+
+  if (user.role.startsWith("org_")) {
+    return <OrganizationPortal />;
   }
 
   return (

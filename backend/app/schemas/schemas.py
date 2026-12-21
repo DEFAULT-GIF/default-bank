@@ -14,6 +14,8 @@ from app.events.constants import (
     INCIDENT_CLASSIFICATIONS,
     INCIDENT_STATUSES,
     MODULES,
+    ORG_ROLES,
+    ORG_STATUSES,
     ROLES,
     SEVERITIES,
 )
@@ -34,8 +36,17 @@ MODULE_LITERAL = Literal[
 ]
 SEVERITY_LITERAL = Literal["low", "medium", "high", "critical"]
 ROLE_LITERAL = Literal["admin", "analyst", "auditor", "viewer"]
+ORG_ROLE_LITERAL = Literal["org_admin", "org_analyst", "org_viewer"]
+ORG_STATUS_LITERAL = Literal["pending", "active", "suspended", "rejected"]
 
 ENTITY_RE = re.compile(r"^[A-Za-z0-9_.:@\-]{1,128}$")
+
+
+def _clean_email(value: str) -> str:
+    value = value.strip().lower()
+    if "@" not in value or " " in value or len(value) < 5 or value.startswith("@") or value.endswith("@"):
+        raise ValueError("invalid email address")
+    return value
 
 
 class EventIn(BaseModel):
@@ -97,6 +108,62 @@ class MfaDisableRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    full_name: str = Field(default="", max_length=255)
+    password: str = Field(min_length=12, max_length=256)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _clean_email(value)
+
+
+class OrganizationApplyRequest(BaseModel):
+    organization_name: str = Field(min_length=2, max_length=160)
+    contact_email: str = Field(min_length=5, max_length=255)
+    admin_full_name: str = Field(default="", max_length=255)
+    admin_email: str = Field(min_length=5, max_length=255)
+    admin_password: str = Field(min_length=12, max_length=256)
+    notes: str = Field(default="", max_length=500)
+
+    @field_validator("organization_name")
+    @classmethod
+    def _org_name(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if len(value) < 2:
+            raise ValueError("organization name is too short")
+        return value
+
+    @field_validator("contact_email", "admin_email")
+    @classmethod
+    def _emails(cls, value: str) -> str:
+        return _clean_email(value)
+
+
+class OrganizationUpdate(BaseModel):
+    status: ORG_STATUS_LITERAL | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class OrgUserCreate(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    full_name: str = Field(default="", max_length=255)
+    password: str = Field(min_length=12, max_length=256)
+    role: ORG_ROLE_LITERAL = "org_viewer"
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _clean_email(value)
+
+
+class OrgUserUpdate(BaseModel):
+    role: ORG_ROLE_LITERAL | None = None
+    is_active: bool | None = None
+    full_name: str | None = Field(default=None, max_length=255)
+
+
 class UserCreate(BaseModel):
     email: str = Field(min_length=3, max_length=255)
     full_name: str = Field(default="", max_length=255)
@@ -106,10 +173,7 @@ class UserCreate(BaseModel):
     @field_validator("email")
     @classmethod
     def _email_basic(cls, value: str) -> str:
-        value = value.strip().lower()
-        if "@" not in value or " " in value or len(value) < 5:
-            raise ValueError("invalid email address")
-        return value
+        return _clean_email(value)
 
 
 class UserUpdate(BaseModel):
@@ -255,6 +319,11 @@ __all__ = [
     "LoginRequest",
     "MfaDisableRequest",
     "MfaEnableRequest",
+    "OrganizationApplyRequest",
+    "OrganizationUpdate",
+    "OrgUserCreate",
+    "OrgUserUpdate",
+    "RegisterRequest",
     "RuleWeightUpdate",
     "ScenarioRunRequest",
     "ThreatReportIn",
@@ -265,6 +334,8 @@ __all__ = [
     "INCIDENT_CLASSIFICATIONS",
     "INCIDENT_STATUSES",
     "MODULES",
+    "ORG_ROLES",
+    "ORG_STATUSES",
     "ROLES",
     "SEVERITIES",
 ]

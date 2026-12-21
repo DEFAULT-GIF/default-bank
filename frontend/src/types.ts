@@ -2,12 +2,27 @@ export interface ApiUser {
   id: string;
   email: string;
   full_name: string;
-  role: "admin" | "analyst" | "auditor" | "viewer";
+  role: "admin" | "analyst" | "auditor" | "viewer" | "org_admin" | "org_analyst" | "org_viewer";
+  organization_id?: string | null;
   is_active: boolean;
   mfa_enabled: boolean;
   mfa_enrollment_required?: boolean;
   last_login_at?: string | null;
   created_at?: string | null;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  slug: string;
+  contact_email: string;
+  status: string;
+  notes: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  user_count?: number;
 }
 
 export interface SecurityEvent {

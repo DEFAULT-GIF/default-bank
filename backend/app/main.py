@@ -19,6 +19,8 @@ from app.api.routes import (
     incidents,
     integrity,
     intelligence,
+    org,
+    organizations,
     phishing,
     recovery,
     risk,
@@ -66,8 +68,27 @@ def create_app() -> FastAPI:
     async def rate_limit_middleware(request: Request, call_next):
         path = request.url.path
         if path.startswith("/api/"):
+            if request.method not in ("GET", "HEAD", "OPTIONS"):
+                content_length = request.headers.get("content-length")
+                if content_length is not None:
+                    try:
+                        length = int(content_length)
+                    except ValueError:
+                        return JSONResponse(
+                            status_code=400,
+                            content={"detail": "Invalid Content-Length header."},
+                        )
+                    if length > settings.max_request_bytes:
+                        return JSONResponse(
+                            status_code=413,
+                            content={"detail": "Request body is too large."},
+                        )
             client = request.client.host if request.client else "unknown"
-            if path.startswith("/api/v1/auth/"):
+            if path in ("/api/v1/auth/register", "/api/v1/auth/register-organization"):
+                allowed, retry = limiter.allow(
+                    f"register:{client}", settings.register_rate_limit_per_minute
+                )
+            elif path.startswith("/api/v1/auth/"):
                 allowed, retry = limiter.allow(f"auth:{client}", settings.auth_rate_limit_per_minute)
             else:
                 allowed, retry = limiter.allow(f"api:{client}", settings.rate_limit_per_minute)
@@ -117,6 +138,8 @@ def create_app() -> FastAPI:
         recovery.router,
         simulation.router,
         export.router,
+        organizations.router,
+        org.router,
     ):
         api.include_router(router)
     app.include_router(api)

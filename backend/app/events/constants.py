@@ -55,12 +55,17 @@ EVENT_CATEGORIES = {
 }
 
 ROLES = ("admin", "analyst", "auditor", "viewer")
+ORG_ROLES = ("org_admin", "org_analyst", "org_viewer")
+ORG_STATUSES = ("pending", "active", "suspended", "rejected")
 
 ROLE_DESCRIPTIONS = {
     "admin": "Full control, user management and approval of consequential actions.",
     "analyst": "Ingest events, run scenarios, triage incidents and request actions.",
     "auditor": "Read-only access to events, risks, incidents and the audit trail.",
     "viewer": "Read-only access to the security operations console data.",
+    "org_admin": "Organization portal administrator: manage own organization users.",
+    "org_analyst": "Organization portal analyst: ingest and view own organization events.",
+    "org_viewer": "Organization portal viewer: read-only access to own organization data.",
 }
 
 INCIDENT_STATUSES = ("open", "triaged", "investigating", "contained", "resolved", "closed")
