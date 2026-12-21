@@ -1,0 +1,315 @@
+{
+  "scenarios": [
+    {
+      "name": "suspicious_login",
+      "title": "Suspicious login from a high-risk country on a new device",
+      "module": "identity",
+      "description": "A routine login is followed by failed attempts and a successful high-risk login from an untrusted device.",
+      "events": [
+        {
+          "source_module": "identity",
+          "category": "login_success",
+          "severity": "low",
+          "entity_id": "user:{entity}",
+          "title": "Routine login",
+          "metadata": {"email": "sim@defaultbank.example", "country": "BD", "ip": "203.0.113.10", "device_id": "dev-trusted-1", "new_device": false},
+          "offset_seconds": 3600
+        },
+        {
+          "source_module": "identity",
+          "category": "login_failure",
+          "severity": "low",
+          "entity_id": "user:{entity}",
+          "title": "Failed login",
+          "metadata": {"email": "sim@defaultbank.example", "reason": "bad_password", "ip": "198.51.100.44"},
+          "repeat": 4,
+          "offset_seconds": 120
+        },
+        {
+          "source_module": "identity",
+          "category": "login_success",
+          "severity": "low",
+          "entity_id": "user:{entity}",
+          "title": "Login from new country on a new device",
+          "metadata": {"email": "sim@defaultbank.example", "country": "RU", "high_risk_country": true, "ip": "198.51.100.44", "device_id": "dev-unknown-9", "new_device": true},
+          "offset_seconds": 0
+        }
+      ]
+    },
+    {
+      "name": "unusual_device_registration",
+      "title": "MFA disabled and several unrecognized device registrations",
+      "module": "identity",
+      "description": "MFA is disabled and three unrecognized devices register for one account.",
+      "events": [
+        {
+          "source_module": "identity",
+          "category": "mfa_event",
+          "severity": "medium",
+          "entity_id": "user:{entity}",
+          "title": "MFA disabled",
+          "metadata": {"action": "disable", "email": "sim@defaultbank.example"},
+          "offset_seconds": 300
+        },
+        {
+          "source_module": "identity",
+          "category": "device_registration",
+          "severity": "low",
+          "entity_id": "user:{entity}",
+          "title": "Unrecognized device registered",
+          "metadata": {"device_id": "dev-a1", "known_device": false, "hostname": "Unknown-PC", "os": "Windows"},
+          "repeat": 3,
+          "offset_seconds": 200
+        }
+      ]
+    },
+    {
+      "name": "phishing_brand",
+      "title": "Brand impersonation phishing URL",
+      "module": "phishing",
+      "description": "A URL puts the bank brand on a suspicious domain with credential keywords and no encryption.",
+      "events": [
+        {
+          "source_module": "phishing",
+          "category": "url_analysis",
+          "severity": "medium",
+          "entity_id": "domain:defaultbank-verify.xyz",
+          "title": "Suspicious login URL reported",
+          "metadata": {"url": "http://defaultbank-verify.xyz/login/account", "host": "defaultbank-verify.xyz"},
+          "offset_seconds": 0
+        }
+      ]
+    },
+    {
+      "name": "domain_impersonation",
+      "title": "Lookalike domain impersonating the bank",
+      "module": "phishing",
+      "description": "A single character is missing from the bank domain name in a credential-harvesting link.",
+      "events": [
+        {
+          "source_module": "phishing",
+          "category": "domain_impersonation",
+          "severity": "medium",
+          "entity_id": "domain:defautbank.com.bd",
+          "title": "Lookalike domain reported",
+          "metadata": {"url": "https://defautbank.com.bd/secure-login", "host": "defautbank.com.bd"},
+          "offset_seconds": 0
+        }
+      ]
+    },
+    {
+      "name": "transaction_drain",
+      "title": "Rapid account drain to a new beneficiary",
+      "module": "transaction",
+      "description": "Two high value transfers to a new beneficiary during off hours drain more than 10 lakh in under five minutes.",
+      "events": [
+        {
+          "source_module": "transaction",
+          "category": "transaction",
+          "severity": "low",
+          "entity_id": "acct:{entity}",
+          "title": "Simulated transfer 600,000 BDT",
+          "metadata": {"amount": 600000, "currency": "BDT", "beneficiary_id": "ben-991", "beneficiary_is_new": true, "channel": "mobile_app", "local_hour": 2, "simulated": true},
+          "offset_seconds": 60
+        },
+        {
+          "source_module": "transaction",
+          "category": "transaction",
+          "severity": "low",
+          "entity_id": "acct:{entity}",
+          "title": "Simulated transfer 500,000 BDT",
+          "metadata": {"amount": 500000, "currency": "BDT", "beneficiary_id": "ben-991", "beneficiary_is_new": true, "channel": "mobile_app", "local_hour": 2, "simulated": true},
+          "offset_seconds": 0
+        }
+      ]
+    },
+    {
+      "name": "api_burst",
+      "title": "API authentication failures, request flood and probe paths",
+      "module": "api_security",
+      "description": "One source fails authentication repeatedly, then floods the API and probes sensitive paths.",
+      "events": [
+        {
+          "source_module": "api_security",
+          "category": "auth_failure",
+          "severity": "low",
+          "entity_id": "ip:{entity}",
+          "title": "API authentication failure",
+          "metadata": {"ip": "203.0.113.77", "path": "/api/v1/auth/login", "user_agent": "sim-client"},
+          "repeat": 7,
+          "offset_seconds": 120
+        },
+        {
+          "source_module": "api_security",
+          "category": "api_request",
+          "severity": "low",
+          "entity_id": "ip:{entity}",
+          "title": "API request",
+          "metadata": {"ip": "203.0.113.77", "path": "/api/v1/transactions", "method": "POST", "status_code": 401},
+          "repeat": 30,
+          "offset_seconds": 60
+        },
+        {
+          "source_module": "api_security",
+          "category": "api_probe",
+          "severity": "medium",
+          "entity_id": "ip:{entity}",
+          "title": "Sensitive path probe",
+          "metadata": {"ip": "203.0.113.77", "path": "/../../etc/passwd", "method": "GET", "status_code": 400},
+          "repeat": 2,
+          "offset_seconds": 30
+        }
+      ]
+    },
+    {
+      "name": "config_change",
+      "title": "Unauthorized configuration change and file tampering",
+      "module": "integrity",
+      "description": "A sensitive security setting changes outside the approved window and a watched file hash differs from the baseline.",
+      "events": [
+        {
+          "source_module": "integrity",
+          "category": "config_change",
+          "severity": "medium",
+          "entity_id": "config:{entity}",
+          "title": "JWT secret configuration changed",
+          "metadata": {"key": "jwt_secret", "changed": true, "authorized": false, "old_hash": "sim-old", "new_hash": "sim-new"},
+          "offset_seconds": 60
+        },
+        {
+          "source_module": "integrity",
+          "category": "file_change",
+          "severity": "medium",
+          "entity_id": "config:{entity}",
+          "title": "Watched file hash mismatch",
+          "metadata": {"path": "app/core/security.py", "expected_sha256": "aaaa000000000000000000000000000000000000000000000000000000000000", "actual_sha256": "bbbb111111111111111111111111111111111111111111111111111111111111", "changed": true},
+          "offset_seconds": 0
+        },
+        {
+          "source_module": "integrity",
+          "category": "dependency_report",
+          "severity": "low",
+          "entity_id": "config:{entity}",
+          "title": "Dependency advisory",
+          "metadata": {"package": "demo-lib", "severity": "high", "advisory": "SIM-2026-0001"},
+          "offset_seconds": 0
+        }
+      ]
+    },
+    {
+      "name": "endpoint_malware",
+      "title": "Credential theft tool and low endpoint posture",
+      "module": "endpoint",
+      "description": "Suspicious process metadata, an unsigned binary, weak device health and an endpoint integrity failure.",
+      "events": [
+        {
+          "source_module": "endpoint",
+          "category": "process_start",
+          "severity": "low",
+          "entity_id": "device:{entity}",
+          "title": "Suspicious process start",
+          "metadata": {"process_name": "mimikatz.exe", "command_line": "sekurlsa::logonpasswords", "signed": false, "user": "sim\\analyst"},
+          "offset_seconds": 90
+        },
+        {
+          "source_module": "endpoint",
+          "category": "process_start",
+          "severity": "low",
+          "entity_id": "device:{entity}",
+          "title": "Encoded PowerShell command",
+          "metadata": {"process_name": "powershell.exe", "command_line": "powershell -enc SQBFAFgA", "signed": true, "user": "sim\\analyst"},
+          "offset_seconds": 60
+        },
+        {
+          "source_module": "endpoint",
+          "category": "device_health",
+          "severity": "low",
+          "entity_id": "device:{entity}",
+          "title": "Device health check",
+          "metadata": {"health_score": 32, "critical_patches_missing": 2, "antivirus": "off"},
+          "offset_seconds": 30
+        },
+        {
+          "source_module": "endpoint",
+          "category": "endpoint_integrity",
+          "severity": "medium",
+          "entity_id": "device:{entity}",
+          "title": "Endpoint integrity failure",
+          "metadata": {"tampered": true, "component": "bank-agent"},
+          "offset_seconds": 0
+        }
+      ]
+    },
+    {
+      "name": "network_exfil",
+      "title": "Large outbound transfer to a suspicious port",
+      "module": "network",
+      "description": "Large outbound data volume to a restricted destination port, plus an anomalous DNS query.",
+      "events": [
+        {
+          "source_module": "network",
+          "category": "connection",
+          "severity": "low",
+          "entity_id": "host:{entity}",
+          "title": "Outbound connection",
+          "metadata": {"src_ip": "10.0.0.5", "dst_ip": "198.51.100.23", "dst_port": 4444, "bytes_out": 600000000, "external": true},
+          "offset_seconds": 60
+        },
+        {
+          "source_module": "network",
+          "category": "traffic_volume",
+          "severity": "low",
+          "entity_id": "host:{entity}",
+          "title": "Traffic volume summary",
+          "metadata": {"bytes_out": 150000000, "window_minutes": 5},
+          "offset_seconds": 30
+        },
+        {
+          "source_module": "network",
+          "category": "dns_query",
+          "severity": "low",
+          "entity_id": "host:{entity}",
+          "title": "DNS query",
+          "metadata": {"dst_domain": "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2.evil-example.xyz"},
+          "offset_seconds": 0
+        }
+      ]
+    },
+    {
+      "name": "correlated_campaign",
+      "title": "Correlated multi-module campaign against one account",
+      "module": "intelligence",
+      "description": "Failed logins, a phishing link click and an unusual transfer share one entity, so the correlation engine raises a combined incident.",
+      "events": [
+        {
+          "source_module": "identity",
+          "category": "login_failure",
+          "severity": "low",
+          "entity_id": "user:{entity}",
+          "title": "Failed login",
+          "metadata": {"email": "sim@defaultbank.example", "reason": "bad_password", "ip": "198.51.100.90"},
+          "repeat": 2,
+          "offset_seconds": 300
+        },
+        {
+          "source_module": "phishing",
+          "category": "url_analysis",
+          "severity": "medium",
+          "entity_id": "user:{entity}",
+          "title": "User clicked a suspicious link",
+          "metadata": {"url": "http://defaultbank-verify.xyz/login", "host": "defaultbank-verify.xyz"},
+          "offset_seconds": 200
+        },
+        {
+          "source_module": "transaction",
+          "category": "transaction",
+          "severity": "low",
+          "entity_id": "user:{entity}",
+          "title": "Simulated transfer 250,000 BDT",
+          "metadata": {"amount": 250000, "currency": "BDT", "beneficiary_id": "ben-771", "beneficiary_is_new": true, "channel": "web", "local_hour": 14, "simulated": true},
+          "offset_seconds": 100
+        }
+      ]
+    }
+  ]
+}
