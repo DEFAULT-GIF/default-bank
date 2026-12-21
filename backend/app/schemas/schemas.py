@@ -292,7 +292,29 @@ class DrTestCreate(BaseModel):
 
 class ScenarioRunRequest(BaseModel):
     scenario: str = Field(min_length=2, max_length=64)
-    entity_id: str | None = Field(default=None, max_length=128)
+    entity_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_.:@\-]{1,64}$")
+
+
+class AttackPatternReplayRequest(BaseModel):
+    entity_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_.:@\-]{1,64}$")
+
+
+class ArtifactAnalyzeRequest(BaseModel):
+    filename: str | None = Field(default=None, max_length=255)
+    content: str | None = Field(default=None, max_length=120000)
+    content_base64: str | None = Field(default=None, max_length=180000)
+    content_type: Literal["auto", "message", "script", "file"] = "auto"
+    is_synthetic: bool = True
+
+    @model_validator(mode="after")
+    def _one_content_source(self) -> "ArtifactAnalyzeRequest":
+        has_text = self.content is not None and self.content != ""
+        has_base64 = self.content_base64 is not None and self.content_base64.strip() != ""
+        if has_text and has_base64:
+            raise ValueError("Provide content or content_base64, not both.")
+        if not has_text and not has_base64:
+            raise ValueError("Provide content or content_base64.")
+        return self
 
 
 class EventStatusUpdate(BaseModel):
@@ -306,6 +328,8 @@ class IntegrityCheckRequest(BaseModel):
 __all__ = [
     "ActionCreate",
     "ActionDecision",
+    "ArtifactAnalyzeRequest",
+    "AttackPatternReplayRequest",
     "BackupCreate",
     "DeviceCreate",
     "DrTestCreate",

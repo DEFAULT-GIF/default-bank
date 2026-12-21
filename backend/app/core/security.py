@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -136,14 +137,29 @@ def totp_code(secret: str, counter: int, digits: int = 6) -> str:
     return str(value % (10**digits)).zfill(digits)
 
 
-def verify_totp(secret: str, code: str, window: int = 1, now: float | None = None) -> bool:
-    if not code or not code.isdigit():
-        return False
+def verify_totp_counter(
+    secret: str, code: str, window: int = 1, now: float | None = None
+) -> int | None:
+    """Return the matched time-step counter, or None when the code is invalid.
+
+    Returning the counter lets callers block replay of a code that was already used.
+    """
+    if not secret or not code or not code.isdigit():
+        return None
     counter = int((now if now is not None else time.time()) // 30)
+    matched: int | None = None
     for delta in range(-window, window + 1):
-        if hmac.compare_digest(totp_code(secret, counter + delta), code):
-            return True
-    return False
+        try:
+            candidate = totp_code(secret, counter + delta)
+        except (ValueError, binascii.Error):
+            return None
+        if hmac.compare_digest(candidate, code):
+            matched = counter + delta
+    return matched
+
+
+def verify_totp(secret: str, code: str, window: int = 1, now: float | None = None) -> bool:
+    return verify_totp_counter(secret, code, window=window, now=now) is not None
 
 
 def totp_provisioning_uri(secret: str, email: str, issuer: str = "DEFAULT BANK") -> str:

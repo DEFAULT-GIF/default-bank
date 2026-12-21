@@ -20,7 +20,7 @@ from app.core.security import (
     password_policy_errors,
     totp_provisioning_uri,
     verify_password,
-    verify_totp,
+    verify_totp_counter,
 )
 from app.core.utils import iso_z, utcnow
 from app.events.pipeline import ingest_event
@@ -138,9 +138,17 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if user.mfa_enabled:
         if not payload.totp_code:
             raise HTTPException(status_code=401, detail="MFA code required.")
-        if not verify_totp(user.totp_secret or "", payload.totp_code):
+        matched_counter = verify_totp_counter(user.totp_secret or "", payload.totp_code)
+        if matched_counter is None:
             _failed_login(db, request, user, reason="bad_mfa_code")
             raise HTTPException(status_code=401, detail="Invalid MFA code.")
+        if user.totp_last_counter is not None and matched_counter <= user.totp_last_counter:
+            _failed_login(db, request, user, reason="reused_mfa_code")
+            raise HTTPException(
+                status_code=401,
+                detail="MFA code has already been used. Wait for the next code.",
+            )
+        user.totp_last_counter = matched_counter
 
     user.failed_attempts = 0
     user.locked_until = None
@@ -374,6 +382,7 @@ def mfa_setup(request: Request, user: User = Depends(get_current_user), db: Sess
         raise HTTPException(status_code=409, detail="MFA is already enabled. Disable it first to enroll again.")
     secret = generate_totp_secret()
     user.totp_secret = secret
+    user.totp_last_counter = None
     record_audit(
         db,
         actor=user.email,
@@ -397,9 +406,10 @@ def mfa_enable(
 ) -> dict[str, Any]:
     if not user.totp_secret:
         raise HTTPException(status_code=400, detail="Start MFA setup first.")
-    if not verify_totp(user.totp_secret, payload.code):
+    if verify_totp_counter(user.totp_secret, payload.code) is None:
         raise HTTPException(status_code=400, detail="Invalid MFA code.")
     user.mfa_enabled = True
+    user.totp_last_counter = None
     record_audit(
         db,
         actor=user.email,
@@ -485,6 +495,7 @@ def mfa_disable(
         raise HTTPException(status_code=409, detail="MFA is not enabled.")
     user.mfa_enabled = False
     user.totp_secret = None
+    user.totp_last_counter = None
     record_audit(
         db,
         actor=user.email,

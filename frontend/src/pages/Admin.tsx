@@ -12,6 +12,17 @@ interface Scenario {
   event_count: number;
 }
 
+interface AttackPattern {
+  id: string;
+  name: string;
+  scenario: string;
+  description: string;
+  defensive_goal: string;
+  tactics: Array<{ id: string; name: string }>;
+  techniques: Array<{ id: string; name: string; tactic?: string }>;
+  expected_rules: string[];
+}
+
 export function Admin() {
   const { user, can } = useAuth();
   const admin = can("admin");
@@ -28,6 +39,10 @@ export function Admin() {
   const [entity, setEntity] = useState("sim-demo");
   const [running, setRunning] = useState<string | null>(null);
   const [lastRun, setLastRun] = useState<any | null>(null);
+  const [patterns, setPatterns] = useState<AttackPattern[]>([]);
+  const [patternError, setPatternError] = useState("");
+  const [replaying, setReplaying] = useState<string | null>(null);
+  const [replayResult, setReplayResult] = useState<any | null>(null);
   const [tick, setTick] = useState(0);
 
   const loadUsers = useCallback(() => {
@@ -55,6 +70,9 @@ export function Admin() {
     api<{ items: Scenario[] }>("/simulation/scenarios")
       .then((data) => setScenarios(data.items))
       .catch((err) => setScenarioError(err.message));
+    api<{ items: AttackPattern[] }>("/simulation/attack-patterns")
+      .then((data) => setPatterns(data.items))
+      .catch((err) => setPatternError(err.message));
   }, []);
 
   const createUser = async (event: React.FormEvent) => {
@@ -105,6 +123,36 @@ export function Admin() {
       setScenarioError(err.message);
     } finally {
       setRunning(null);
+    }
+  };
+
+  const runReplay = async (patternId: string) => {
+    setReplaying(patternId);
+    setPatternError("");
+    setReplayResult(null);
+    try {
+      setReplayResult(
+        await api(`/simulation/attack-patterns/${patternId}/replay`, { method: "POST", body: {} })
+      );
+    } catch (err: any) {
+      setPatternError(err.message);
+    } finally {
+      setReplaying(null);
+    }
+  };
+
+  const runReplayAll = async () => {
+    setReplaying("all");
+    setPatternError("");
+    setReplayResult(null);
+    try {
+      setReplayResult(
+        await api("/simulation/attack-patterns/replay-all", { method: "POST", body: {} })
+      );
+    } catch (err: any) {
+      setPatternError(err.message);
+    } finally {
+      setReplaying(null);
     }
   };
 
@@ -225,6 +273,124 @@ export function Admin() {
                 </table>
               </div>
             </details>
+          </div>
+        )}
+      </Card>
+
+      <Card
+        title="Attack-pattern replay"
+        subtitle="Defensive lab replay: maps attacker techniques to synthetic scenarios, replays them locally and reports any expected detection rule that did not fire. No network traffic and no real target."
+        actions={
+          <button className="btn btn-primary btn-sm" disabled={!analyst || replaying !== null} onClick={runReplayAll}>
+            {replaying === "all" ? "Replaying…" : "Replay all patterns"}
+          </button>
+        }
+      >
+        {patternError && <ErrorBox message={patternError} />}
+        {!analyst && (
+          <div className="error-box">Running attack-pattern replays needs the analyst or admin role.</div>
+        )}
+        {patterns.length === 0 && !patternError ? (
+          <Spinner label="Loading attack patterns…" />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Pattern</th>
+                  <th>Attacker techniques (for mapping)</th>
+                  <th>Expected rules</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {patterns.map((pattern) => (
+                  <tr key={pattern.id}>
+                    <td>
+                      <strong>{pattern.name}</strong>
+                      <div className="mono small muted">{pattern.id} · scenario {pattern.scenario}</div>
+                      <div className="small muted">{pattern.defensive_goal}</div>
+                    </td>
+                    <td className="small">
+                      {pattern.techniques.map((technique) => (
+                        <div key={technique.id}>
+                          <span className="mono">{technique.id}</span> {technique.name}
+                        </div>
+                      ))}
+                    </td>
+                    <td className="mono small">{pattern.expected_rules.join(", ")}</td>
+                    <td>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        disabled={!analyst || replaying !== null}
+                        onClick={() => runReplay(pattern.id)}
+                      >
+                        {replaying === pattern.id ? "Replaying…" : "Replay"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {replayResult && (
+          <div className="result-box">
+            <div className="row gap wrap" style={{ marginBottom: 8 }}>
+              <strong>{replayResult.pattern ? replayResult.pattern.name : "All attack patterns"}</strong>
+              <Badge value={replayResult.coverage === 100 ? "covered" : "gaps_found"} />
+              <span className="muted small">Coverage {replayResult.coverage}%</span>
+              <Badge value="synthetic" />
+            </div>
+            {replayResult.pattern ? (
+              <>
+                <p className="small">
+                  Expected: <span className="mono">{replayResult.expected_rules.join(", ")}</span> · detected:{" "}
+                  <span className="mono">{replayResult.detected_rules.join(", ") || "none"}</span>
+                </p>
+                <p className="small">
+                  Events ingested <strong>{replayResult.ingested}</strong> · flagged <strong>{replayResult.flagged}</strong> · max risk{" "}
+                  <strong>{replayResult.max_risk_score}</strong>
+                </p>
+                {replayResult.missed_rules.length > 0 ? (
+                  <div className="error-box">
+                    Detection gaps: {replayResult.missed_rules.join(", ")}. These expected rules did not fire.
+                  </div>
+                ) : (
+                  <p className="small muted">All expected detection rules fired for this replay.</p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="small">
+                  Replayed <strong>{replayResult.patterns}</strong> patterns · gaps found:{" "}
+                  <strong>{replayResult.gaps.length}</strong>
+                </p>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Pattern</th>
+                        <th className="num">Coverage</th>
+                        <th>Detected</th>
+                        <th>Missed</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {replayResult.items.map((item: any) => (
+                        <tr key={item.pattern.id}>
+                          <td>{item.pattern.name}</td>
+                          <td className="num">{item.coverage}%</td>
+                          <td className="mono small">{item.detected_rules.join(", ") || "—"}</td>
+                          <td className="mono small">{item.missed_rules.join(", ") || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
         )}
       </Card>

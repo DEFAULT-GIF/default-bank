@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-21 (after completion of platform, CI, export and security-policy work)
+Last updated: 2026-12-21 (after defensive reverse-engineering features and security hardening)
 
 ## Completed components
 
@@ -23,6 +23,11 @@ Last updated: 2026-12-21 (after completion of platform, CI, export and security-
 | Request-abuse protection | Complete | Per-IP sliding windows, stricter registration limit, 64 KiB body cap (`MAX_REQUEST_BYTES`), optional shared database store, account lockout |
 | Shared rate-limit store option | Complete | `RATE_LIMIT_STORE=database` stores windows in `rate_limit_hits`; memory fallback when the store is unavailable |
 | Outbound SIEM export (CEF and JSON Lines) | Complete | `GET /api/v1/export/events` admin/auditor only, audited, opt-in UDP syslog forwarding |
+| Offline artifact inspector | Complete | `POST /api/v1/inspector/analyze` + console page; offline analysis of messages/scripts/files, no execution or network, raw content not stored, `INTL-ART` rule, audited |
+| Attack-pattern replay | Complete | `simulation/attack_patterns.json`, `/api/v1/simulation/attack-patterns*`, admin replay panel; synthetic lab replay with rule coverage and gap report, audited |
+| TOTP replay protection | Complete | `User.totp_last_counter`; reused TOTP code rejected at login (`401`); migration `c4a7e9d1b2f3` |
+| Production startup secret guard | Complete | `DB_ENV=production` refuses weak/default `JWT_SECRET` (<32 chars or default/test value) and default `SEED_ADMIN_PASSWORD` |
+| Chunked request rejection | Complete | Requests with `Transfer-Encoding` rejected with `411` |
 | CI workflow | Written | `.github/workflows/ci.yml`: backend, frontend, PostgreSQL and non-blocking audit jobs |
 | PostgreSQL backup script | Complete | `scripts/pg_backup.sh` (dump, SHA-256, `.meta`); real `pg_dump` run not available here |
 | Supply-chain check script | Complete | `scripts/supply_chain_check.sh` (pip-audit, npm audit, JSON reports) |
@@ -48,8 +53,9 @@ Last updated: 2026-12-21 (after completion of platform, CI, export and security-
   `npm audit --omit=dev` **was** run locally: it first reported 2 advisories in
   `react-router-dom` 6.x, so the dependency was upgraded to `react-router-dom` 7.18.8 (major
   version), the frontend build passed, and the rerun reported 0 vulnerabilities.
-- **GitHub Actions run**: verified. Run 50747777529 on commit `1d66dae` completed with all four
-  jobs successful: `backend`, `frontend`, `postgres` and `audit`.
+- **GitHub Actions run**: verified. Run 50750243445 on commit `3277e00` completed with all four
+  jobs successful: `backend`, `frontend`, `postgres` and `audit`. The latest features commit is
+  pushed after this update; check the newest run on GitHub for its result.
 - **Real `pg_dump` backup**: the script error paths and output files were tested with a stub
   `pg_dump`; a real PostgreSQL dump/restore was not run.
 - **Latency, throughput and availability benchmarks**: not measured, so not reported.
@@ -66,7 +72,7 @@ Last updated: 2026-12-21 (after completion of platform, CI, export and security-
 
 Command: `cd backend && python -m pytest` (2026-12-21)
 
-- **45 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
+- **53 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
   `TEST_POSTGRES_URL`; two environment deprecation warnings from the HTTP test client and Alembic).
 - Coverage areas: auth, MFA lifecycle, lockout, session revocation, RBAC, password policy,
   mandatory MFA policy (restricted enrolment session, session upgrade, MFA disable block),
@@ -78,10 +84,12 @@ Command: `cd backend && python -m pytest` (2026-12-21)
   export roles/filters/audit, syslog disabled by default and loopback UDP forwarding,
   self-signup pending approval, organization application/approval/suspension, organization
   tenant isolation (events, incidents, users), org role limits, registration rate limit,
-  registration disabled option and oversized request rejection.
+  registration disabled option and oversized request rejection, offline artifact inspector,
+  attack-pattern replay and gap comparison, TOTP replay blocking, production startup secret
+  checks and chunked request rejection.
 - Frontend: `npm run build` (`tsc --noEmit && vite build`) succeeded.
 - Alembic: `upgrade head` applied to a fresh SQLite database (`e8cd85ea5813` → `7c2f9b1d4a10`
-  → `9b4d2e6f8a11`).
+  → `9b4d2e6f8a11` → `c4a7e9d1b2f3`).
 - CI on GitHub Actions: run 50747777529 on commit `1d66dae` passed all jobs (`backend`,
   `frontend`, `postgres`, `audit`). The `postgres` job applied the migration and passed the
   round-trip test against a PostgreSQL 16 service container.

@@ -797,6 +797,56 @@ def r_endpoint_integrity(event: SecurityEvent, ctx: RuleContext) -> RuleHit | No
     )
 
 
+ARTIFACT_WEIGHTS: dict[str, float] = {
+    "command": 35.0,
+    "macro": 25.0,
+    "obfuscation": 25.0,
+    "credential_access": 20.0,
+    "social_engineering": 20.0,
+    "executable": 30.0,
+    "double_extension": 15.0,
+}
+
+
+def r_artifact_analysis(event: SecurityEvent, ctx: RuleContext) -> RuleHit | None:
+    if event.category != "artifact_analysis":
+        return None
+    md = _md(event)
+    counts = md.get("indicator_counts")
+    if not isinstance(counts, dict):
+        return None
+    factors: list[dict[str, Any]] = []
+    score = 0.0
+    for kind, weight in ARTIFACT_WEIGHTS.items():
+        count = counts.get(kind, 0)
+        if not isinstance(count, int) or count <= 0:
+            continue
+        points = weight + min(5.0, 2.0 * (count - 1))
+        score += points
+        factors.append(
+            _factor(
+                f"artifact_{kind}",
+                points,
+                f"{count} {kind.replace('_', ' ')} indicator(s) found by offline inspection.",
+            )
+        )
+    if not factors:
+        return None
+    score = min(95.0, round(score, 1))
+    high_signal = any(kind in counts for kind in ("command", "macro", "obfuscation"))
+    return RuleHit(
+        rule_id="INTL-ART",
+        title="Suspicious artifact indicators",
+        description=(
+            f"Offline analysis of {event.entity_id} found "
+            f"{len(factors)} high-risk indicator type(s)."
+        ),
+        score=score,
+        confidence=0.85 if high_signal else 0.7,
+        factors=factors,
+    )
+
+
 # ------------------------------------------------------------------ registry
 
 RULES: list[RuleDefinition] = [
@@ -843,6 +893,8 @@ RULES: list[RuleDefinition] = [
     RuleDefinition("EP-002", "endpoint", "Unsigned binary executed", "Unsigned process metadata.", ("process_start",), r_unsigned_binary),
     RuleDefinition("EP-003", "endpoint", "Low endpoint security posture", "Low health score or missing patches.", ("device_health",), r_device_health_low),
     RuleDefinition("EP-004", "endpoint", "Endpoint integrity violation", "Endpoint tampering reported.", ("endpoint_integrity",), r_endpoint_integrity),
+    # intelligence
+    RuleDefinition("INTL-ART", "intelligence", "Suspicious artifact indicators", "Offline file or message analysis found high-risk indicators.", ("artifact_analysis",), r_artifact_analysis),
 ]
 
 RULE_INDEX: dict[str, RuleDefinition] = {rule.id: rule for rule in RULES}

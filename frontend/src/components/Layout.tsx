@@ -23,6 +23,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ to: string; label: strin
       { to: "/network", label: "Network" },
       { to: "/endpoint", label: "Endpoint" },
       { to: "/intelligence", label: "Threat intelligence" },
+      { to: "/inspector", label: "Artifact inspector" },
     ],
   },
   {

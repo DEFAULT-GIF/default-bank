@@ -17,6 +17,7 @@ from app.api.routes import (
     export,
     identity,
     incidents,
+    inspector,
     integrity,
     intelligence,
     org,
@@ -28,7 +29,7 @@ from app.api.routes import (
     transaction,
     users,
 )
-from app.core.config import get_settings
+from app.core.config import get_settings, security_configuration_errors
 from app.core.database import get_db, get_session_factory, init_db
 from app.core.rate_limit import limiter
 from app.modules.recovery.service import APP_VERSION, system_health
@@ -54,6 +55,9 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    config_errors = security_configuration_errors(settings)
+    if config_errors:
+        raise RuntimeError("Insecure production configuration: " + " ".join(config_errors))
     app = FastAPI(
         title="DEFAULT BANK API",
         description=DESCRIPTION,
@@ -69,6 +73,11 @@ def create_app() -> FastAPI:
         path = request.url.path
         if path.startswith("/api/"):
             if request.method not in ("GET", "HEAD", "OPTIONS"):
+                if request.headers.get("transfer-encoding"):
+                    return JSONResponse(
+                        status_code=411,
+                        content={"detail": "Chunked request bodies are not accepted."},
+                    )
                 content_length = request.headers.get("content-length")
                 if content_length is not None:
                     try:
@@ -137,6 +146,7 @@ def create_app() -> FastAPI:
         audit.router,
         recovery.router,
         simulation.router,
+        inspector.router,
         export.router,
         organizations.router,
         org.router,

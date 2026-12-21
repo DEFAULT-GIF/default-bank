@@ -17,7 +17,7 @@ Write access is always checked on the server.
 
 | Method | Path | Roles | Description |
 |--------|------|-------|-------------|
-| POST | `/auth/login` | public | Email, password, optional `totp_code`. Creates a session and returns a bearer token. Locks after 5 failures. Inactive accounts get `403`. |
+| POST | `/auth/login` | public | Email, password, optional `totp_code`. Creates a session and returns a bearer token. Locks after 5 failures. Inactive accounts get `403`. TOTP codes are single-use: a code already used for a login returns `401`. |
 | POST | `/auth/register` | public | Self-sign-up (`email`, `full_name`, `password`). Creates an **inactive viewer** account; a platform admin must activate it. Returns `201` with `status: pending_approval`. Rate limit: `REGISTER_RATE_LIMIT_PER_MINUTE` per IP (default 5/min). |
 | POST | `/auth/register-organization` | public | Bank/office application (`organization_name`, `contact_email`, `admin_full_name`, `admin_email`, `admin_password`, optional `notes`). Creates a pending organization and an inactive `org_admin` user. Returns `201`. Same registration rate limit. |
 | POST | `/auth/logout` | any | Revokes the current session. |
@@ -112,6 +112,16 @@ Event payload example:
 | POST | `/phishing/analyze-url` | A, N | Offline URL analysis; creates a `url_analysis` event. Never fetches. |
 | POST | `/phishing/reports` | A, N | Message report; creates a `message_report` event. |
 
+## Offline artifact inspector
+
+Defensive, offline analysis of suspicious text, messages, scripts and small files. Content is
+never executed and no network connection is made. Raw content is not stored; only hashes,
+indicators and extracted values are saved. See `docs/security/DEFENSIVE_REVERSE_ENGINEERING.md`.
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| POST | `/inspector/analyze` | A, N | Body: `content` or `content_base64` (not both), optional `filename`, `content_type` (`auto`, `message`, `script`, `file`) and `is_synthetic` (default `true`). Size limit `INSPECTOR_MAX_BYTES` (default 32768). Creates an `intelligence` / `artifact_analysis` event scored by rule `INTL-ART`; audited as `inspector.analyzed`. |
+
 ## Identity
 
 | Method | Path | Roles | Description |
@@ -200,10 +210,14 @@ Event payload example:
 |--------|------|-------|-------------|
 | GET | `/simulation/scenarios` | any | Scenario catalogue with event counts. |
 | POST | `/simulation/run` | A, N | Run a scenario; returns ingested events, detections, correlation and incidents. |
+| GET | `/simulation/attack-patterns` | any | List defensive attack patterns mapped to scenarios, techniques and expected rules. |
+| POST | `/simulation/attack-patterns/{pattern_id}/replay` | A, N | Replay one synthetic scenario locally and compare expected with detected rules. Optional body `{ "entity_id": "..." }`. Returns coverage, detected/missed/unexpected rules and gaps. Audited as `attack_pattern.replay`. |
+| POST | `/simulation/attack-patterns/replay-all` | A, N | Replay all patterns and return overall coverage, gaps and per-pattern results. Audited as `attack_pattern.replay_all`. |
 
 ## Error responses and rate limits
 
 - `400` bad request (for example syslog forwarding with a non-CEF format)
+- `411` chunked (`Transfer-Encoding`) request body is rejected
 - `413` request body is larger than `MAX_REQUEST_BYTES` (default 65536 bytes)
 - `401` invalid credentials / expired or revoked token
 - `403` role not allowed / four-eyes violation
@@ -217,4 +231,6 @@ Event payload example:
 
 - Tokens are stateless-signed but checked against the `sessions` table on each request.
 - Request bodies are validated before any handler runs.
+- With `DB_ENV=production`, the app refuses to start if `JWT_SECRET` is under 32 characters or is a default/test value, or if `SEED_ADMIN_PASSWORD` is the default.
+- TOTP codes are single-use per user (replay counter checked at login).
 - Never put real customer data, credentials or card numbers in this demonstration environment.

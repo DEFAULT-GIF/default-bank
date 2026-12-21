@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "defensive_only": true,
+  "note": "Each pattern replays a local synthetic scenario in the lab and checks whether the expected detection rules fired. No network traffic, no real target and no offensive tooling.",
+  "patterns": [
+    {
+      "id": "AP-01",
+      "name": "High-risk login on a new device",
+      "scenario": "suspicious_login",
+      "description": "Failed password attempts are followed by a successful login from a high-risk country on an unknown device.",
+      "defensive_goal": "Catch valid-account abuse and password guessing even when the final login succeeds.",
+      "tactics": [
+        {"id": "TA0001", "name": "Initial Access"},
+        {"id": "TA0006", "name": "Credential Access"}
+      ],
+      "techniques": [
+        {"id": "T1078", "name": "Valid Accounts", "tactic": "Initial Access"},
+        {"id": "T1110", "name": "Brute Force", "tactic": "Credential Access"}
+      ],
+      "expected_rules": ["ID-002", "ID-003"]
+    },
+    {
+      "id": "AP-02",
+      "name": "MFA disabled and unknown device enrollment",
+      "scenario": "unusual_device_registration",
+      "description": "MFA is disabled and multiple unrecognized devices are registered for one account.",
+      "defensive_goal": "Detect authentication weakening and persistence through device enrollment.",
+      "tactics": [
+        {"id": "TA0003", "name": "Persistence"},
+        {"id": "TA0006", "name": "Credential Access"}
+      ],
+      "techniques": [
+        {"id": "T1556.006", "name": "Multi-Factor Authentication", "tactic": "Credential Access"},
+        {"id": "T1098", "name": "Account Manipulation", "tactic": "Persistence"}
+      ],
+      "expected_rules": ["ID-004", "ID-006"]
+    },
+    {
+      "id": "AP-03",
+      "name": "Brand impersonation phishing link",
+      "scenario": "phishing_brand",
+      "description": "A link uses the bank brand on an abusive domain with a credential-harvesting path.",
+      "defensive_goal": "Detect phishing URLs offline before any user opens them.",
+      "tactics": [{"id": "TA0001", "name": "Initial Access"}],
+      "techniques": [
+        {"id": "T1566.002", "name": "Spearphishing Link", "tactic": "Initial Access"},
+        {"id": "T1583.001", "name": "Acquire Infrastructure: Domains", "tactic": "Resource Development"}
+      ],
+      "expected_rules": ["PH-001"]
+    },
+    {
+      "id": "AP-04",
+      "name": "Lookalike bank domain",
+      "scenario": "domain_impersonation",
+      "description": "A domain differs from the protected bank domain by one character.",
+      "defensive_goal": "Detect typosquatting that imitates the bank login page.",
+      "tactics": [
+        {"id": "TA0001", "name": "Initial Access"},
+        {"id": "TA0043", "name": "Reconnaissance"}
+      ],
+      "techniques": [
+        {"id": "T1583.001", "name": "Acquire Infrastructure: Domains", "tactic": "Resource Development"},
+        {"id": "T1566.002", "name": "Spearphishing Link", "tactic": "Initial Access"}
+      ],
+      "expected_rules": ["PH-002"]
+    },
+    {
+      "id": "AP-05",
+      "name": "Rapid account drain to a new beneficiary",
+      "scenario": "transaction_drain",
+      "description": "Two high-value transfers go to a new beneficiary during off hours in under five minutes.",
+      "defensive_goal": "Detect rapid outflow and new-beneficiary fraud in real time.",
+      "tactics": [
+        {"id": "TA0040", "name": "Impact"},
+        {"id": "TA0006", "name": "Credential Access"}
+      ],
+      "techniques": [
+        {"id": "T1657", "name": "Financial Theft", "tactic": "Impact"},
+        {"id": "T1078", "name": "Valid Accounts", "tactic": "Initial Access"}
+      ],
+      "expected_rules": ["TX-003", "TX-006"]
+    },
+    {
+      "id": "AP-06",
+      "name": "API credential guessing and path probing",
+      "scenario": "api_burst",
+      "description": "One source fails authentication, floods the API and probes sensitive paths.",
+      "defensive_goal": "Detect API abuse bursts and path traversal probes.",
+      "tactics": [
+        {"id": "TA0006", "name": "Credential Access"},
+        {"id": "TA0043", "name": "Reconnaissance"}
+      ],
+      "techniques": [
+        {"id": "T1110", "name": "Brute Force", "tactic": "Credential Access"},
+        {"id": "T1595", "name": "Active Scanning", "tactic": "Reconnaissance"}
+      ],
+      "expected_rules": ["AP-001", "AP-002", "AP-004"]
+    },
+    {
+      "id": "AP-07",
+      "name": "Unauthorized configuration change and file tampering",
+      "scenario": "config_change",
+      "description": "A sensitive setting changes without approval and a watched file hash differs from the baseline.",
+      "defensive_goal": "Detect defense tampering, file integrity drift and vulnerable dependencies.",
+      "tactics": [
+        {"id": "TA0005", "name": "Defense Evasion"},
+        {"id": "TA0003", "name": "Persistence"}
+      ],
+      "techniques": [
+        {"id": "T1562.001", "name": "Impair Defenses: Disable or Modify Tools", "tactic": "Defense Evasion"},
+        {"id": "T1565.001", "name": "Stored Data Manipulation", "tactic": "Impact"},
+        {"id": "T1195.002", "name": "Compromise Software Supply Chain", "tactic": "Initial Access"}
+      ],
+      "expected_rules": ["IN-001", "IN-002", "IN-003"]
+    },
+    {
+      "id": "AP-08",
+      "name": "Credential theft tool and weak endpoint posture",
+      "scenario": "endpoint_malware",
+      "description": "A credential dumping tool runs from an unsigned binary on a weak endpoint.",
+      "defensive_goal": "Detect credential access tools and unhealthy endpoints.",
+      "tactics": [
+        {"id": "TA0006", "name": "Credential Access"},
+        {"id": "TA0002", "name": "Execution"}
+      ],
+      "techniques": [
+        {"id": "T1003", "name": "OS Credential Dumping", "tactic": "Credential Access"},
+        {"id": "T1059.001", "name": "PowerShell", "tactic": "Execution"},
+        {"id": "T1562.001", "name": "Impair Defenses: Disable or Modify Tools", "tactic": "Defense Evasion"}
+      ],
+      "expected_rules": ["EP-001", "EP-003", "EP-004"]
+    },
+    {
+      "id": "AP-09",
+      "name": "Large outbound transfer and DNS anomaly",
+      "scenario": "network_exfil",
+      "description": "Large outbound traffic goes to a restricted port and a long DNS query is made.",
+      "defensive_goal": "Detect data exfiltration and DNS tunnelling signals.",
+      "tactics": [
+        {"id": "TA0010", "name": "Exfiltration"},
+        {"id": "TA0011", "name": "Command and Control"}
+      ],
+      "techniques": [
+        {"id": "T1041", "name": "Exfiltration Over C2 Channel", "tactic": "Exfiltration"},
+        {"id": "T1071.004", "name": "DNS", "tactic": "Command and Control"}
+      ],
+      "expected_rules": ["NW-001", "NW-005"]
+    },
+    {
+      "id": "AP-10",
+      "name": "Correlated multi-module campaign",
+      "scenario": "correlated_campaign",
+      "description": "Failed logins, a phishing link click and an unusual transfer share one entity.",
+      "defensive_goal": "Correlate weak signals across modules into one incident.",
+      "tactics": [
+        {"id": "TA0001", "name": "Initial Access"},
+        {"id": "TA0040", "name": "Impact"}
+      ],
+      "techniques": [
+        {"id": "T1566.002", "name": "Spearphishing Link", "tactic": "Initial Access"},
+        {"id": "T1110", "name": "Brute Force", "tactic": "Credential Access"},
+        {"id": "T1657", "name": "Financial Theft", "tactic": "Impact"}
+      ],
+      "expected_rules": ["INTL-CORR", "PH-001", "TX-003"]
+    }
+  ]
+}

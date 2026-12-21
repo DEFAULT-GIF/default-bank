@@ -54,7 +54,7 @@ a versioned REST API and a role-aware React console.
 | E | **DEFAULT API** | API telemetry ingestion, auth-failure bursts, request floods, validation-failure bursts, probe-pattern detection, 5xx spike detection |
 | F | **DEFAULT NETWORK** | Network telemetry ingestion, large outbound transfer detection, restricted ports, indicator matching, connection bursts, DNS anomalies |
 | G | **DEFAULT ENDPOINT** | Endpoint telemetry ingestion, suspicious process metadata rules, unsigned binary detection, device posture, endpoint integrity |
-| H | **DEFAULT INTELLIGENCE** | Threat indicator management, cross-module entity correlation (`INTL-CORR`), entity timelines, indicator matching for network rules |
+| H | **DEFAULT INTELLIGENCE** | Threat indicator management, cross-module entity correlation (`INTL-CORR`), entity timelines, indicator matching for network rules, offline artifact inspector (`INTL-ART`), defensive attack-pattern replay |
 | I | **DEFAULT RISK** | Central deterministic risk engine, configurable rule weights, factor-by-factor explanations, correlation, analyst feedback and false-positive metrics |
 | J | **DEFAULT RESPONSE** | Automatic and manual incidents, classifications, severity, assignment, status tracking, evidence preservation, recommendations, four-eyes approval of response actions (simulated execution) |
 | K | **DEFAULT AUDIT** | Hash-chained tamper-evident audit trail, search, chain verification, CSV/JSON export, outbound SIEM export in CEF and JSON Lines (admin/auditor, audited) |
@@ -68,7 +68,9 @@ Every module feeds one unified event pipeline and one risk engine.
 - **Bank/office registration**: the login page has a **Register bank / office** form (`POST /api/v1/auth/register-organization`). It creates a pending organization and a pending `org_admin` account. A platform administrator approves or rejects the application from **Administration → Organizations**.
 - **Organization portal**: approved organizations get an isolated workspace. Roles are `org_admin`, `org_analyst` and `org_viewer`. Organization accounts can only call `/api/v1/org/*` routes and only see their own organization's events, incidents and users. All platform routes return `403` for them, and platform accounts cannot use the organization portal.
 - **Approval and suspension**: approving an organization activates waiting organization administrators. Suspending or rejecting an organization disables all its users and revokes their sessions immediately. Every action is audited.
-- **Abuse protection**: in addition to the shared rate limiter and account lockout, sign-up endpoints have a stricter per-IP limit (`REGISTER_RATE_LIMIT_PER_MINUTE`, default 5/min), request bodies are capped (`MAX_REQUEST_BYTES`, default 65536), and registration can be closed with `REGISTRATION_ENABLED=0`.
+- **Abuse protection**: in addition to the shared rate limiter and account lockout, sign-up endpoints have a stricter per-IP limit (`REGISTER_RATE_LIMIT_PER_MINUTE`, default 5/min), request bodies are capped (`MAX_REQUEST_BYTES`, default 65536), chunked request bodies are rejected, and registration can be closed with `REGISTRATION_ENABLED=0`.
+- **Sign-in hardening**: TOTP codes are single-use (a reused code is rejected). With `DB_ENV=production`, startup is refused when `JWT_SECRET` is weak/default or `SEED_ADMIN_PASSWORD` is still the default.
+- **Defensive reverse engineering**: the **Artifact inspector** reads suspicious text, messages, scripts and small files offline without executing them or using the network; only hashes and indicators are stored. **Administration → Attack-pattern replay** replays synthetic scenarios mapped to known attacker techniques and reports any expected detection rule that did not fire. See [docs/security/DEFENSIVE_REVERSE_ENGINEERING.md](docs/security/DEFENSIVE_REVERSE_ENGINEERING.md).
 
 ## Architecture
 
@@ -218,7 +220,7 @@ weighting, feedback metrics, correlation, incident workflow and four-eyes approv
 verification and tamper detection, integrity baselines and path-traversal protection, backup
 and restore tests, phishing analysis, simulation scenarios and Alembic migrations.
 
-Current status on the development machine (2026-12-21): **45 tests passed, 1 skipped** (the skipped
+Current status on the development machine (2026-12-21): **53 tests passed, 1 skipped** (the skipped
 PostgreSQL test needs `TEST_POSTGRES_URL`; see
 [docs/operations/CI_AND_DEPLOYMENT.md](docs/operations/CI_AND_DEPLOYMENT.md)).
 
@@ -228,7 +230,7 @@ Offline phishing evaluation on the curated dataset (`simulation/datasets/phishin
 [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for the limitations.
 
 GitHub Actions CI (`ci.yml`) passed all four jobs (`backend`, `frontend`, `postgres`, `audit`)
-on run 50747777529 for commit `1d66dae`. The `postgres` job applies the Alembic migration and
+on run 50750243445 for commit `3277e00`. The `postgres` job applies the Alembic migration and
 runs the round-trip test against PostgreSQL 16.
 
 Processing latency, throughput and availability benchmarks have **not** been measured and are

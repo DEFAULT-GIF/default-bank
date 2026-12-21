@@ -47,7 +47,7 @@ EVENT_CATEGORIES = {
     ),
     "network": ("connection", "traffic_volume", "dns_query"),
     "endpoint": ("process_start", "device_health", "endpoint_integrity"),
-    "intelligence": ("indicator", "correlation", "intel_record"),
+    "intelligence": ("indicator", "correlation", "intel_record", "artifact_analysis"),
     "risk": ("assessment",),
     "response": ("incident",),
     "audit": ("audit_event",),

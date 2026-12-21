@@ -9,6 +9,7 @@ import { Audit } from "./pages/Audit";
 import { Events } from "./pages/Events";
 import { Identity } from "./pages/Identity";
 import { IncidentDetail } from "./pages/IncidentDetail";
+import { Inspector } from "./pages/Inspector";
 import { Incidents } from "./pages/Incidents";
 import { Integrity } from "./pages/Integrity";
 import { Intelligence } from "./pages/Intelligence";
@@ -58,6 +59,7 @@ export default function App() {
         <Route path="/network" element={<NetworkPage />} />
         <Route path="/endpoint" element={<EndpointPage />} />
         <Route path="/intelligence" element={<Intelligence />} />
+        <Route path="/inspector" element={<Inspector />} />
         <Route path="/incidents" element={<Incidents />} />
         <Route path="/incidents/:incidentId" element={<IncidentDetail />} />
         <Route path="/audit" element={<Audit />} />

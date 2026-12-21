@@ -9,6 +9,10 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = BACKEND_DIR.parent
 
+DEFAULT_JWT_SECRET = "dev-only-change-me-before-any-real-use"
+DEFAULT_SEED_ADMIN_PASSWORD = "ChangeMe!DefaultBank1"
+INSECURE_JWT_SECRETS = frozenset({DEFAULT_JWT_SECRET, "unit-test-secret-key", "secret", "changeme", ""})
+
 
 def _csv(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
@@ -46,6 +50,7 @@ class Settings:
     registration_enabled: bool
     register_rate_limit_per_minute: int
     max_request_bytes: int
+    inspector_max_bytes: int
 
 
 @lru_cache(maxsize=1)
@@ -64,7 +69,7 @@ def get_settings() -> Settings:
         app_name="DEFAULT BANK",
         environment=environment,
         database_url=db_url,
-        jwt_secret=os.environ.get("JWT_SECRET", "dev-only-change-me-before-any-real-use"),
+        jwt_secret=os.environ.get("JWT_SECRET", DEFAULT_JWT_SECRET),
         access_token_minutes=int(os.environ.get("ACCESS_TOKEN_MINUTES", "60")),
         pbkdf2_iterations=int(os.environ.get("PBKDF2_ITERATIONS", "600000")),
         login_max_failures=int(os.environ.get("LOGIN_MAX_FAILURES", "5")),
@@ -89,7 +94,7 @@ def get_settings() -> Settings:
             )
         ),
         seed_admin_email=os.environ.get("SEED_ADMIN_EMAIL", "admin@defaultbank.local"),
-        seed_admin_password=os.environ.get("SEED_ADMIN_PASSWORD", "ChangeMe!DefaultBank1"),
+        seed_admin_password=os.environ.get("SEED_ADMIN_PASSWORD", DEFAULT_SEED_ADMIN_PASSWORD),
         seed_demo_data=os.environ.get("SEED_DEMO_DATA", "0") == "1",
         max_metadata_bytes=int(os.environ.get("MAX_METADATA_BYTES", "16384")),
         mfa_required_roles=_csv(os.environ.get("MFA_REQUIRED_ROLES", default_mfa_roles)),
@@ -99,4 +104,20 @@ def get_settings() -> Settings:
         registration_enabled=os.environ.get("REGISTRATION_ENABLED", "1") == "1",
         register_rate_limit_per_minute=int(os.environ.get("REGISTER_RATE_LIMIT_PER_MINUTE", "5")),
         max_request_bytes=int(os.environ.get("MAX_REQUEST_BYTES", "65536")),
+        inspector_max_bytes=int(os.environ.get("INSPECTOR_MAX_BYTES", "32768")),
     )
+
+
+def security_configuration_errors(settings: Settings) -> list[str]:
+    """Return configuration errors that must block startup in production."""
+    if settings.environment != "production":
+        return []
+    errors: list[str] = []
+    secret = settings.jwt_secret or ""
+    if len(secret) < 32 or secret in INSECURE_JWT_SECRETS:
+        errors.append(
+            "JWT_SECRET must be at least 32 characters and must not be a default or test value."
+        )
+    if settings.seed_admin_password == DEFAULT_SEED_ADMIN_PASSWORD or len(settings.seed_admin_password) < 12:
+        errors.append("SEED_ADMIN_PASSWORD must be changed from the default in production.")
+    return errors
