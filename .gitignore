@@ -27,3 +27,6 @@ threads/
 .DS_Store
 Thumbs.db
 *.log
+
+# Vite cache
+frontend/.vite/
