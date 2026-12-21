@@ -33,6 +33,12 @@ export interface OrgApp {
   description: string;
   embed_url: string;
   is_active: boolean;
+  has_bundle: boolean;
+  bundle_sha256: string;
+  bundle_size_bytes: number;
+  bundle_file_count: number;
+  bundle_uploaded_by: string;
+  bundle_uploaded_at?: string | null;
   created_by: string;
   created_at?: string | null;
   updated_at?: string | null;

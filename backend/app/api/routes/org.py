@@ -22,8 +22,10 @@ from app.api.serializers import (
     organization_out,
     user_out,
 )
+from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import hash_password, password_policy_errors
+from app.core.utils import utcnow
+from app.core.security import create_portal_app_token, hash_password, password_policy_errors
 from app.events.constants import MODULES
 from app.events.pipeline import ingest_event
 from app.models import (
@@ -36,6 +38,14 @@ from app.models import (
 )
 from app.modules.audit.service import record_audit
 from app.schemas.schemas import EventIn, OrgAppCreate, OrgAppUpdate, OrgUserCreate, OrgUserUpdate
+from app.services.org_app_bundles import (
+    BundleError,
+    build_release_zip,
+    bundle_exists,
+    parse_bundle,
+    remove_bundle,
+    store_bundle,
+)
 
 router = APIRouter(prefix="/org", tags=["organization"])
 
@@ -63,6 +73,13 @@ def _unique_app_slug(db: Session, organization_id: str, name: str) -> str:
         candidate = f"{base}-{suffix}"
         suffix += 1
     return candidate
+
+
+def _org_app_or_404(db: Session, user: User, app_id: str) -> OrganizationApp:
+    app = db.get(OrganizationApp, app_id)
+    if app is None or app.organization_id != user.organization_id:
+        raise HTTPException(status_code=404, detail="Organization app not found.")
+    return app
 
 
 def _other_active_org_admins(db: Session, org_id: str, exclude_id: str) -> int:
@@ -438,7 +455,7 @@ def create_org_app(
         name=payload.name,
         slug=_unique_app_slug(db, user.organization_id, payload.name),
         description=payload.description,
-        embed_url=payload.embed_url,
+        embed_url=payload.embed_url or "",
         is_active=payload.is_active,
         created_by=user.email,
     )
@@ -472,9 +489,7 @@ def update_org_app(
     user: User = Depends(require_org_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    target = db.get(OrganizationApp, app_id)
-    if target is None or target.organization_id != user.organization_id:
-        raise HTTPException(status_code=404, detail="Organization app not found.")
+    target = _org_app_or_404(db, user, app_id)
     changes: dict[str, Any] = {}
     if payload.name is not None and payload.name != target.name:
         changes["name"] = {"from": target.name, "to": payload.name}
@@ -510,9 +525,8 @@ def delete_org_app(
     user: User = Depends(require_org_admin),
     db: Session = Depends(get_db),
 ) -> Response:
-    target = db.get(OrganizationApp, app_id)
-    if target is None or target.organization_id != user.organization_id:
-        raise HTTPException(status_code=404, detail="Organization app not found.")
+    target = _org_app_or_404(db, user, app_id)
+    old_bundle_sha = target.bundle_sha256
     record_audit(
         db,
         actor=user.email,
@@ -525,9 +539,157 @@ def delete_org_app(
             "name": target.name,
             "slug": target.slug,
             "embed_url": target.embed_url,
+            "bundle_sha256": old_bundle_sha,
         },
         ip_address=_ip(request),
     )
+    remove_bundle(target.id)
     db.delete(target)
     db.commit()
     return Response(status_code=204)
+
+
+@router.post("/apps/{app_id}/bundle")
+async def upload_org_app_bundle(
+    app_id: str,
+    request: Request,
+    user: User = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    target = _org_app_or_404(db, user, app_id)
+    settings = get_settings()
+    raw = await request.body()
+    if len(raw) > settings.app_bundle_max_bytes:
+        raise HTTPException(status_code=413, detail="App bundle is too large.")
+    try:
+        parsed = parse_bundle(raw)
+        store_bundle(target.id, parsed)
+    except BundleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="Could not store the app bundle.") from exc
+    previous_sha = target.bundle_sha256
+    target.bundle_sha256 = parsed.sha256
+    target.bundle_size_bytes = parsed.size_bytes
+    target.bundle_file_count = parsed.file_count
+    target.bundle_uploaded_by = user.email
+    target.bundle_uploaded_at = utcnow()
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="org.app.bundle_uploaded",
+        resource_type="organization_app",
+        resource_id=target.id,
+        details={
+            "organization_id": user.organization_id,
+            "app_id": target.id,
+            "sha256": parsed.sha256,
+            "size_bytes": parsed.size_bytes,
+            "file_count": parsed.file_count,
+            "previous_sha256": previous_sha,
+        },
+        ip_address=_ip(request),
+    )
+    db.commit()
+    db.refresh(target)
+    return org_app_out(target)
+
+
+@router.delete("/apps/{app_id}/bundle")
+def delete_org_app_bundle(
+    app_id: str,
+    request: Request,
+    user: User = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    target = _org_app_or_404(db, user, app_id)
+    old_sha = target.bundle_sha256
+    remove_bundle(target.id)
+    target.bundle_sha256 = ""
+    target.bundle_size_bytes = 0
+    target.bundle_file_count = 0
+    target.bundle_uploaded_by = ""
+    target.bundle_uploaded_at = None
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="org.app.bundle_deleted",
+        resource_type="organization_app",
+        resource_id=target.id,
+        details={
+            "organization_id": user.organization_id,
+            "app_id": target.id,
+            "previous_sha256": old_sha,
+        },
+        ip_address=_ip(request),
+    )
+    db.commit()
+    db.refresh(target)
+    return org_app_out(target)
+
+
+@router.post("/apps/{app_id}/launch")
+def launch_org_app(
+    app_id: str,
+    request: Request,
+    user: User = Depends(require_org_any),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    target = _org_app_or_404(db, user, app_id)
+    if not target.is_active:
+        raise HTTPException(status_code=409, detail="App is disabled.")
+    if target.bundle_sha256 and bundle_exists(target.id):
+        settings = get_settings()
+        token, _ = create_portal_app_token(target.id, settings.portal_app_token_minutes)
+        base = str(request.base_url).rstrip("/")
+        return {
+            "mode": "bundle",
+            "url": f"{base}/api/v1/portal-apps/{token}/",
+            "expires_in_seconds": settings.portal_app_token_minutes * 60,
+        }
+    if target.embed_url:
+        return {"mode": "link", "url": target.embed_url}
+    raise HTTPException(status_code=409, detail="App has no link or uploaded app bundle.")
+
+
+@router.get("/apps/{app_id}/download")
+def download_org_app_bundle(
+    app_id: str,
+    request: Request,
+    user: User = Depends(require_org_analyst),
+    db: Session = Depends(get_db),
+) -> Response:
+    target = _org_app_or_404(db, user, app_id)
+    if not target.bundle_sha256 or not bundle_exists(target.id):
+        raise HTTPException(status_code=404, detail="App bundle has not been uploaded.")
+    organization = db.get(Organization, user.organization_id)
+    if organization is None:
+        raise HTTPException(status_code=404, detail="Organization not found.")
+    try:
+        archive = build_release_zip(target, organization)
+    except BundleError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    filename = f"{organization.slug}-{target.slug}.zip"
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="org.app.downloaded",
+        resource_type="organization_app",
+        resource_id=target.id,
+        details={
+            "organization_id": user.organization_id,
+            "app_id": target.id,
+            "filename": filename,
+            "bundle_sha256": target.bundle_sha256,
+        },
+        ip_address=_ip(request),
+    )
+    db.commit()
+    return Response(
+        content=archive,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

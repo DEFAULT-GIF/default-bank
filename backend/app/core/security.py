@@ -123,6 +123,40 @@ def decode_access_token(token: str) -> dict | None:
         return None
 
 
+def create_portal_app_token(app_id: str, minutes: int = 10) -> tuple[str, int]:
+    """Return (signed launch token, expires_epoch) for a static portal app."""
+    settings = get_settings()
+    now = int(time.time())
+    exp = now + minutes * 60
+    header = {"alg": "HS256", "typ": "JWT"}
+    payload = {
+        "sub": app_id,
+        "scope": "portal_app",
+        "jti": secrets.token_hex(12),
+        "iat": now,
+        "exp": exp,
+        "iss": "default-bank",
+    }
+    signing_input = (
+        _b64url(json.dumps(header, separators=(",", ":")).encode())
+        + "."
+        + _b64url(json.dumps(payload, separators=(",", ":")).encode())
+    )
+    signature = hmac.new(
+        settings.jwt_secret.encode("utf-8"), signing_input.encode("ascii"), hashlib.sha256
+    ).digest()
+    return f"{signing_input}.{_b64url(signature)}", exp
+
+
+def verify_portal_app_token(token: str) -> dict | None:
+    claims = decode_access_token(token)
+    if not claims or claims.get("scope") != "portal_app":
+        return None
+    if not claims.get("sub"):
+        return None
+    return claims
+
+
 # ---------------------------------------------------------------- TOTP (RFC 6238)
 
 def generate_totp_secret() -> str:

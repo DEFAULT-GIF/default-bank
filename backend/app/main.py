@@ -23,6 +23,7 @@ from app.api.routes import (
     org,
     organizations,
     phishing,
+    portal_apps,
     recovery,
     risk,
     simulation,
@@ -34,6 +35,7 @@ from app.core.database import get_db, get_session_factory, init_db
 from app.core.rate_limit import limiter
 from app.modules.recovery.service import APP_VERSION, system_health
 from app.seed import bootstrap
+from app.services.org_app_bundles import portal_app_csp
 
 DESCRIPTION = (
     "DEFAULT BANK is a defensive banking cybersecurity research platform. "
@@ -87,7 +89,13 @@ def create_app() -> FastAPI:
                             status_code=400,
                             content={"detail": "Invalid Content-Length header."},
                         )
-                    if length > settings.max_request_bytes:
+                    is_bundle_upload = (
+                        request.method == "POST"
+                        and path.startswith("/api/v1/org/apps/")
+                        and path.endswith("/bundle")
+                    )
+                    limit = settings.app_bundle_max_bytes if is_bundle_upload else settings.max_request_bytes
+                    if length > limit:
                         return JSONResponse(
                             status_code=413,
                             content={"detail": "Request body is too large."},
@@ -113,11 +121,18 @@ def create_app() -> FastAPI:
     async def security_headers_middleware(request: Request, call_next):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
-        response.headers["Cache-Control"] = "no-store"
+        if request.url.path.startswith("/api/v1/portal-apps/"):
+            # Uploaded static apps run in an opaque sandbox. The frame parent
+            # allow-list comes from CORS_ORIGINS. No same-origin access is given.
+            origin = f"{request.url.scheme}://{request.url.netloc}"
+            response.headers["Content-Security-Policy"] = portal_app_csp(settings, origin)
+            response.headers["Cache-Control"] = "private, no-store"
+        else:
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+            response.headers["Cache-Control"] = "no-store"
         if settings.environment == "production":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
@@ -150,6 +165,7 @@ def create_app() -> FastAPI:
         export.router,
         organizations.router,
         org.router,
+        portal_apps.router,
     ):
         api.include_router(router)
     app.include_router(api)

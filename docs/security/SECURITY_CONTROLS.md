@@ -13,7 +13,12 @@ This table maps platform controls to where they are implemented and how they are
 | Organization tenant isolation | `organization_id` on users, events and incidents; org accounts blocked from platform routes (`require_roles`); portal queries scoped (`require_org_roles`, `/org/*`); cross-org IDs return `404` | `test_organization_apply_approval_and_tenant_isolation` |
 | Organization lifecycle control | Platform admin approval/suspension/rejection; approved org admins activated; suspended org users deactivated and `token_version` bumped; audited | Same organization test |
 | Bank apps in the organization portal | `OrganizationApp` scoped by `organization_id`; add/change/remove by `org_admin` only; HTTPS-only public hosts, no credentials, no IP address, standard port, no local/internal host, no link to this platform; max 20 per organization; audited as `org.app.*`; no server-side fetch | `test_org_apps_crud_roles_isolation_and_audit`, `test_org_app_url_and_input_validation`, `test_org_app_limit` |
-| Sandboxed app frames | Portal iframe uses `sandbox` without `allow-same-origin`, `referrerpolicy="no-referrer"`, no platform permissions; frontend CSP allows frames only from `https:` | Frontend build; not viewed in a browser |
+| Whole static app bundles loaded into the platform | `POST /org/apps/{id}/bundle` stores a ZIP only after `app/services/org_app_bundles.py` checks raw size, expanded size, file count, allowed static extensions, `index.html`, duplicates, hidden files, symlinks, encrypted entries, NUL/control characters and path traversal. Server code is rejected. Files are written to a per-app directory with a resolve/`is_relative_to` check and are never executed. Upload, replace, delete and app delete remove old files. Audited as `org.app.bundle_uploaded` / `org.app.bundle_deleted` | `test_app_bundle_upload_launch_download_and_audit`, `test_app_bundle_rejects_unsafe_archives`, `test_bundle_upload_limits` |
+| Signed launch links for hosted apps | `create_portal_app_token` / `verify_portal_app_token`: HS256 over the platform secret, `scope=portal_app`, app ID, expiry (default 10 minutes via `PORTAL_APP_TOKEN_MINUTES`). Static route checks token, active app, active organization and stored bundle; missing/invalid/tampered tokens get `404`. Relative assets keep the token prefix | Same bundle tests; invalid and tampered token tests |
+| Hosted app delivery sandbox | `/portal-apps/*` responses get CSP `sandbox allow-scripts allow-forms allow-popups allow-downloads` (no `allow-same-origin`), `default-src 'self' data: blob:`, no external connect, `object-src 'none'`, `frame-ancestors` limited to `CORS_ORIGINS`; no `X-Frame-Options: DENY` on this route. Client-side routes fall back to `index.html`; missing assets stay `404` | Bundle test checks CSP, headers, fallback and 404 |
+| Bank-branded release download | `GET /org/apps/{id}/download` (OA/ON only) returns a ZIP named `<organization-slug>-<app-slug>.zip` with a `defaultbank-release.json` manifest (organization, app, bundle SHA-256, file count, `packaged_by`) and all files. Cross-organization access is `404`; audited as `org.app.downloaded` | Same bundle test |
+| Per-path upload cap | Middleware allows `APP_BUNDLE_MAX_BYTES` only for `POST /api/v1/org/apps/{id}/bundle`; all other API bodies stay capped at `MAX_REQUEST_BYTES` (64 KiB). Chunked bodies are still rejected with `411` | `test_bundle_upload_limits`, existing body-cap tests |
+| Sandboxed app frames | Portal iframe uses `sandbox` without `allow-same-origin`, `referrerpolicy="no-referrer"`, no platform permissions; frontend CSP allows frames from `https:` and local dev API origins | Frontend build; not viewed in a browser |
 | Session lifecycle and revocation | `sessions` table, `jti` claim, expiry, `revoked_at`, `token_version` | `test_logout_revokes_session` |
 | Signed tokens with expiry | HS256 JWT created/validated with stdlib HMAC; issuer and alg checked | `test_unauthenticated_and_bad_token` |
 | Role-based access control | `app/api/deps.py` `require_admin/analyst/auditor/any` | `test_rbac_permissions`, admin-only tests |
@@ -27,7 +32,7 @@ This table maps platform controls to where they are implemented and how they are
 | CORS allow-list | `CORSMiddleware` with `CORS_ORIGINS` | Configuration |
 | CSRF mitigation | Bearer token in `Authorization` header (no cookie-based session) | Design; see limitation about localStorage |
 | Secret management | Environment variables only; no defaults for production compose (`JWT_SECRET`, `SEED_ADMIN_PASSWORD` required); with `DB_ENV=production` the app refuses to start with a weak/default `JWT_SECRET` (min 32 chars) or default `SEED_ADMIN_PASSWORD` | `docker-compose.yml`, `.env.example`, `test_production_startup_rejects_weak_secrets` |
-| Audit logging | Hash-chained `audit_logs`; written by auth, users, events, risk, incidents, audit export, recovery, simulation, `inspector.analyzed`, `attack_pattern.replay`, `attack_pattern.replay_all` | `test_audit_chain_valid_and_tamper_evident`, inspector/replay tests |
+| Audit logging | Hash-chained `audit_logs`; written by auth, users, events, risk, incidents, audit export, recovery, simulation, `inspector.analyzed`, `attack_pattern.replay`, `attack_pattern.replay_all`, `org.app.created/updated/deleted`, `org.app.bundle_uploaded/bundle_deleted`, `org.app.downloaded` | `test_audit_chain_valid_and_tamper_evident`, inspector/replay tests, app tests |
 | Audit tamper evidence | SHA-256 over canonical fields including `prev_hash`; verify endpoint | Tamper test detects modified row |
 | Explainable detection | Every rule returns factors; assessment stores full list | Rule tests and drawer UI |
 | Deterministic risk scoring | Weighted probabilistic OR; configurable weights; disabled rules ignored | `test_rule_weights_change_risk_and_are_audited` |
@@ -45,13 +50,43 @@ This table maps platform controls to where they are implemented and how they are
 | Health endpoints | `/health`, `/api/v1/health`, `/recovery/health` | `test_login_me_and_security_headers` |
 | Frontend bundle checks | `tsc --noEmit` and `vite build`; CSP meta tag in `index.html` | Build command |
 
+## Recommended next controls (public FBI/CISA guidance)
+
+The platform already uses MFA, least privilege, audit trails, input validation, rate limits and
+sandboxed app delivery. To move closer to public FBI/CISA recommendations for a production
+bank deployment, add these controls at the infrastructure and process level:
+
+- **Phishing-resistant MFA** (FIDO2/WebAuthn security keys or passkeys) for administrators,
+  organization administrators and other high-value accounts. Keep TOTP as a fallback only.
+- **Separate origin and edge protection**: host uploaded apps on a separate domain, put TLS,
+  a reverse proxy, a web application firewall and DDoS protection in front of the API, and use
+  default-deny firewall rules between services. The application layer is not a network firewall.
+- **Central logging and monitoring**: forward audit and application logs to a SIEM, alert on
+  high-risk events, keep off-site or immutable copies, and test log integrity. Test backups and
+  restore regularly.
+- **Network segmentation**: separate the database, app storage and web tier. Limit outbound
+  traffic to required destinations only.
+- **Vulnerability and patch management**: run dependency audits, image scanning, patching and
+  configuration checks on a schedule. Do not expose the development defaults.
+- **Access review and third-party risk**: review admin, auditor and organization accounts
+  regularly, remove unused accounts, require strong authentication from vendors and keep an
+  owner for each third party.
+- **Code signing and release process**: the platform's ZIP filename and manifest are not an
+  operating-system signature. Banks must sign their own installers or release packages with
+  their own certificate and follow their legal and branding review.
+- **Incident response and testing**: write and practice an incident response plan, preserve
+  evidence, and run a penetration test before handling real customer or financial data.
+
 ## Residual risks
 
 - Tokens in browser local storage can be stolen if an XSS bug exists.
 - The default in-memory rate limiter is per process. `RATE_LIMIT_STORE=database` shares it across instances, but delete-count-insert is not fully atomic (small overshoot possible under simultaneous requests).
 - Registration and organization approval are manual; there is no email verification. Self-registered accounts stay inactive until activated.
 - Organization isolation is row-level scoping in the API and a shared database. Threat indicators are platform-wide. There is no separate database or PostgreSQL row-level security per organization.
-- Bank apps are external sites embedded in a sandboxed frame. The platform does not control their content, availability or security. The sandbox blocks access to the console session, but the app can still show content to the user and can load its own resources. Use only apps that the organization trusts. Some apps may refuse to load in a frame; check the app's frame policy.
+- Bank apps are external sites or uploaded static bundles embedded in a sandboxed frame. The platform does not control their content, quality or security. The sandbox blocks access to the console session, but an app can still show content to the user and can load same-origin static files. Use only apps that the organization trusts. Some external apps may refuse to load in a frame; check the app's frame policy.
+- Uploaded app bundles are static files. They can contain JavaScript that runs inside the app's own sandboxed frame and requires `'unsafe-inline'` scripts/styles. The CSP blocks external connections and same-origin access, but this is not a malware scanner and does not prove an app is safe. Review uploaded code before publishing and distribute only to intended users.
+- The download package filename and manifest use the bank's name, but the platform cannot code-sign an OS installer or verify the bank's legal identity. Real software distribution still needs the bank's own signing certificate, release process and legal review.
+- The platform provides application-layer controls (rate limits, body caps, sandbox CSP, path checks, audit). It is not a network firewall or a full web application firewall. Use a reverse proxy, TLS, network firewall/WAF, DDoS protection and separate domain for hosted apps in production.
 - Chunked request bodies are rejected and `Content-Length` is capped, but a reverse proxy or API gateway is still recommended for protocol-level limits and DoS protection.
 - The offline artifact inspector uses heuristic patterns. It can miss new obfuscation and can flag legitimate scripts; analyst review is required before acting on a result.
 - Production secret checks fail fast at startup, but there is no automatic key rotation.

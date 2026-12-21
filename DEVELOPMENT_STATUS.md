@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-21 (after defensive reverse-engineering features and security hardening)
+Last updated: 2026-12-21 (after bank app hosting, bundle security and security hardening)
 
 ## Completed components
 
@@ -20,7 +20,8 @@ Last updated: 2026-12-21 (after defensive reverse-engineering features and secur
 | Mandatory MFA policy for privileged roles | Complete | `MFA_REQUIRED_ROLES` (default `admin,analyst,org_admin,org_analyst` in production); restricted session until enrolment; MFA cannot be disabled for required roles |
 | Self-service sign-up | Complete | `POST /auth/register` creates an inactive read-only viewer; platform admin activates it |
 | Bank/office workspaces | Complete | Organization application, admin approval/suspension, isolated organization portal with `org_admin`, `org_analyst`, `org_viewer` |
-| Bank apps in organization portal | Complete | `OrganizationApp` model and `/org/apps` routes; org admins add up to 20 HTTPS apps; members open them inside the portal in a sandboxed frame; URL rules block non-HTTPS, credentials, IP addresses, local/internal hosts, non-standard ports and links to this platform; audited `org.app.*`; migration `d5b8f0e2c3a4`; UI not viewed in a browser |
+| Bank apps in organization portal | Complete | `OrganizationApp` model and `/org/apps` routes; org admins add up to 20 apps with an HTTPS link and/or upload the whole static app ZIP; members open apps in a sandboxed frame; URL rules block non-HTTPS, credentials, IP addresses, local/internal hosts, non-standard ports and links to this platform; audited `org.app.*`; migration `d5b8f0e2c3a4`; UI not viewed in a browser |
+| Bank app bundles, signed hosting and branded download | Complete | `POST/DELETE /org/apps/{id}/bundle`, `POST /org/apps/{id}/launch`, `GET /org/apps/{id}/download`, `/api/v1/portal-apps/{signed-token}/...`; safe ZIP parsing (static files only, `index.html`, caps, no traversal/symlinks/hidden/server code), disk storage under `APP_BUNDLE_DIR`, sandbox CSP without same-origin, `frame-ancestors` from `CORS_ORIGINS`, 10-minute signed launch links, ZIP download named `<organization-slug>-<app-slug>.zip` with checksum manifest, audits; migration `d6c9a1f3e4b5` |
 | Request-abuse protection | Complete | Per-IP sliding windows, stricter registration limit, 64 KiB body cap (`MAX_REQUEST_BYTES`), optional shared database store, account lockout |
 | Shared rate-limit store option | Complete | `RATE_LIMIT_STORE=database` stores windows in `rate_limit_hits`; memory fallback when the store is unavailable |
 | Outbound SIEM export (CEF and JSON Lines) | Complete | `GET /api/v1/export/events` admin/auditor only, audited, opt-in UDP syslog forwarding |
@@ -73,7 +74,7 @@ Last updated: 2026-12-21 (after defensive reverse-engineering features and secur
 
 Command: `cd backend && python -m pytest` (2026-12-21)
 
-- **56 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
+- **59 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
   `TEST_POSTGRES_URL`; two environment deprecation warnings from the HTTP test client and Alembic).
 - Coverage areas: auth, MFA lifecycle, lockout, session revocation, RBAC, password policy,
   mandatory MFA policy (restricted enrolment session, session upgrade, MFA disable block),
@@ -87,11 +88,12 @@ Command: `cd backend && python -m pytest` (2026-12-21)
   tenant isolation (events, incidents, users), org role limits, registration rate limit,
   registration disabled option and oversized request rejection, offline artifact inspector,
   attack-pattern replay and gap comparison, TOTP replay blocking, production startup secret
-  checks, chunked request rejection, and organization bank apps (CRUD, roles, tenant isolation,
-  URL safety, limit and audits).
+  checks, chunked request rejection, organization bank apps (CRUD, roles, tenant isolation,
+  URL safety, limit and audits), and uploaded app bundles (safe ZIP rules, size limits, signed
+  launch tokens, sandbox CSP, path fallback, branded download, checksum manifest, audits).
 - Frontend: `npm run build` (`tsc --noEmit && vite build`) succeeded.
 - Alembic: `upgrade head` applied to a fresh SQLite database (`e8cd85ea5813` → `7c2f9b1d4a10`
-  → `9b4d2e6f8a11` → `c4a7e9d1b2f3` → `d5b8f0e2c3a4`).
+  → `9b4d2e6f8a11` → `c4a7e9d1b2f3` → `d5b8f0e2c3a4` → `d6c9a1f3e4b5`).
 - CI on GitHub Actions: run 50747777529 on commit `1d66dae` passed all jobs (`backend`,
   `frontend`, `postgres`, `audit`). The `postgres` job applied the migration and passed the
   round-trip test against a PostgreSQL 16 service container.

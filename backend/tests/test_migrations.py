@@ -26,6 +26,9 @@ def test_alembic_upgrade_head_creates_schema(tmp_path, monkeypatch):
     connection = sqlite3.connect(str(db_path))
     try:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        app_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(organization_apps)")
+        }
     finally:
         connection.close()
     expected = {
@@ -48,3 +51,11 @@ def test_alembic_upgrade_head_creates_schema(tmp_path, monkeypatch):
         "alembic_version",
     }
     assert expected <= tables
+    assert {
+        "embed_url",
+        "bundle_sha256",
+        "bundle_size_bytes",
+        "bundle_file_count",
+        "bundle_uploaded_by",
+        "bundle_uploaded_at",
+    } <= app_columns

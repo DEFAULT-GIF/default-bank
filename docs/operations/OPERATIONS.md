@@ -195,10 +195,17 @@ scripts/supply_chain_check.sh         # pip-audit + npm audit reports
   `org_admin,org_analyst` to `MFA_REQUIRED_ROLES` when organization staff must use MFA
   (production default includes them).
 - **Bank apps**: an `org_admin` opens **Bank apps → Manage apps** in the organization portal
-  and adds an app name and public HTTPS address (for example
-  `https://app.yourbank.example/portal`). Members then open the app inside the portal in a
-  sandboxed frame. The sandbox does not give the app access to the console session. Only
-  active apps are seen by `org_analyst` and `org_viewer`; admins can disable or remove apps.
+  and adds an app name and a public HTTPS address, or uploads the whole static app as a ZIP
+  (max 5 MB, max 300 files, `index.html` at the top level, static web files only). Members
+  open the app inside the portal in a sandboxed frame from a short-lived signed launch link.
+  The sandbox does not give the app access to the console session. Only active apps are seen
+  by `org_analyst` and `org_viewer`; admins can disable or remove apps. Admins and analysts
+  can download a bank-branded ZIP (`<organization-slug>-<app-slug>.zip`) with a checksum
+  manifest. Use a separate domain and a reverse proxy/WAF in production.
+- **Bank app storage**: uploaded files go to `APP_BUNDLE_DIR` (default `backend/portal_app_data`;
+  Compose uses a private volume at `/data/portal-apps`). Back up this directory with the
+  database. Deleting an app or its bundle removes the stored files.
 - **Audit actions**: `auth.register`, `organization.applied`, `organization.updated`,
   `org.event.ingested`, `org.user.created`, `org.user.updated`, `org.app.created`,
-  `org.app.updated`, `org.app.deleted`.
+  `org.app.updated`, `org.app.deleted`, `org.app.bundle_uploaded`, `org.app.bundle_deleted`,
+  `org.app.downloaded`.

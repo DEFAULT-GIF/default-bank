@@ -167,7 +167,7 @@ class OrgUserUpdate(BaseModel):
 
 class OrgAppCreate(BaseModel):
     name: str = Field(min_length=2, max_length=80)
-    embed_url: str = Field(min_length=8, max_length=2048)
+    embed_url: str | None = Field(default=None, max_length=2048)
     description: str = Field(default="", max_length=500)
     is_active: bool = True
 
@@ -181,13 +181,15 @@ class OrgAppCreate(BaseModel):
 
     @field_validator("embed_url")
     @classmethod
-    def _app_url(cls, value: str) -> str:
+    def _app_url(cls, value: str | None) -> str:
+        if value is None or value.strip() == "":
+            return ""
         return normalize_embed_url(value)
 
 
 class OrgAppUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=80)
-    embed_url: str | None = Field(default=None, min_length=8, max_length=2048)
+    embed_url: str | None = Field(default=None, max_length=2048)
     description: str | None = Field(default=None, max_length=500)
     is_active: bool | None = None
 
@@ -206,6 +208,8 @@ class OrgAppUpdate(BaseModel):
     def _app_url(cls, value: str | None) -> str | None:
         if value is None:
             return value
+        if value.strip() == "":
+            return ""
         return normalize_embed_url(value)
 
     @model_validator(mode="after")

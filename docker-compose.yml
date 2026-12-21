@@ -30,11 +30,17 @@ services:
       REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-1}
       REGISTER_RATE_LIMIT_PER_MINUTE: ${REGISTER_RATE_LIMIT_PER_MINUTE:-5}
       MAX_REQUEST_BYTES: ${MAX_REQUEST_BYTES:-65536}
+      APP_BUNDLE_DIR: /data/portal-apps
+      APP_BUNDLE_MAX_BYTES: ${APP_BUNDLE_MAX_BYTES:-5242880}
+      APP_BUNDLE_MAX_UNCOMPRESSED_BYTES: ${APP_BUNDLE_MAX_UNCOMPRESSED_BYTES:-20971520}
+      PORTAL_APP_TOKEN_MINUTES: ${PORTAL_APP_TOKEN_MINUTES:-10}
       SYSLOG_HOST: ${SYSLOG_HOST:-}
       SYSLOG_PORT: ${SYSLOG_PORT:-514}
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+      - defaultbank_appdata:/data/portal-apps
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped
@@ -53,3 +59,4 @@ services:
 
 volumes:
   defaultbank_pgdata:
+  defaultbank_appdata:

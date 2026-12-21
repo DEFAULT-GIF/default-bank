@@ -51,6 +51,10 @@ class Settings:
     register_rate_limit_per_minute: int
     max_request_bytes: int
     inspector_max_bytes: int
+    app_bundle_dir: str
+    app_bundle_max_bytes: int
+    app_bundle_max_uncompressed_bytes: int
+    portal_app_token_minutes: int
 
 
 @lru_cache(maxsize=1)
@@ -105,6 +109,12 @@ def get_settings() -> Settings:
         register_rate_limit_per_minute=int(os.environ.get("REGISTER_RATE_LIMIT_PER_MINUTE", "5")),
         max_request_bytes=int(os.environ.get("MAX_REQUEST_BYTES", "65536")),
         inspector_max_bytes=int(os.environ.get("INSPECTOR_MAX_BYTES", "32768")),
+        app_bundle_dir=os.environ.get("APP_BUNDLE_DIR", str(BACKEND_DIR / "portal_app_data")),
+        app_bundle_max_bytes=int(os.environ.get("APP_BUNDLE_MAX_BYTES", str(5 * 1024 * 1024))),
+        app_bundle_max_uncompressed_bytes=int(
+            os.environ.get("APP_BUNDLE_MAX_UNCOMPRESSED_BYTES", str(20 * 1024 * 1024))
+        ),
+        portal_app_token_minutes=int(os.environ.get("PORTAL_APP_TOKEN_MINUTES", "10")),
     )
 
 

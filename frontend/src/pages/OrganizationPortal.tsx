@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Badge, Card, Empty, ErrorBox, EventTable, Spinner, StatCard, formatTime } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
-import { api } from "../services/api";
+import { api, downloadFile, uploadAppBundle } from "../services/api";
 import type { ApiUser, Incident, OrgApp, Organization, SecurityEvent } from "../types";
 
 interface OrgMe {
@@ -38,6 +38,7 @@ export function OrganizationPortal() {
   const [apps, setApps] = useState<OrgApp[]>([]);
   const [appsError, setAppsError] = useState("");
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
+  const [launchUrl, setLaunchUrl] = useState("");
   const [appMessage, setAppMessage] = useState("");
   const [appBusy, setAppBusy] = useState(false);
   const [newApp, setNewApp] = useState({ name: "", embed_url: "", description: "" });
@@ -123,13 +124,25 @@ export function OrganizationPortal() {
     }
   };
 
-  const openApp = (app: OrgApp) => {
-    setSelectedAppId(app.id);
-    setTab("apps");
+  const openApp = async (app: OrgApp) => {
+    setAppMessage("");
+    try {
+      const launched = await api<{ mode: string; url: string }>(`/org/apps/${app.id}/launch`, {
+        method: "POST",
+      });
+      setLaunchUrl(launched.url);
+      setSelectedAppId(app.id);
+      setTab("apps");
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not launch the app.");
+      setSelectedAppId(null);
+      setTab("apps");
+    }
   };
 
   const showAppList = () => {
     setSelectedAppId(null);
+    setLaunchUrl("");
     setTab("apps");
   };
 
@@ -164,11 +177,58 @@ export function OrganizationPortal() {
     setAppMessage("");
     try {
       await api(`/org/apps/${target.id}`, { method: "DELETE" });
-      if (selectedAppId === target.id) setSelectedAppId(null);
+      if (selectedAppId === target.id) {
+        setSelectedAppId(null);
+        setLaunchUrl("");
+      }
       setAppMessage("Bank app removed.");
       setTick((value) => value + 1);
     } catch (err: any) {
       setAppMessage(err.message ?? "Could not remove the app.");
+    }
+  };
+
+  const uploadBundle = async (target: OrgApp, file: File) => {
+    if (!file.name.toLowerCase().endsWith(".zip")) {
+      setAppMessage("Choose a .zip file.");
+      return;
+    }
+    setAppMessage("");
+    setAppBusy(true);
+    try {
+      const updated = await uploadAppBundle(target.id, file);
+      setAppMessage(
+        `App bundle saved: ${updated.bundle_file_count} files, ${updated.bundle_size_bytes} bytes, checksum ${String(
+          updated.bundle_sha256,
+        ).slice(0, 16)}…`,
+      );
+      setTick((value) => value + 1);
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not upload the app bundle.");
+    } finally {
+      setAppBusy(false);
+    }
+  };
+
+  const downloadBundle = async (target: OrgApp) => {
+    setAppMessage("");
+    try {
+      const filename = `${summary?.organization.slug ?? "bank"}-${target.slug}.zip`;
+      await downloadFile(`/org/apps/${target.id}/download`, {}, filename);
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not download the app bundle.");
+    }
+  };
+
+  const removeBundle = async (target: OrgApp) => {
+    if (!window.confirm(`Remove the uploaded bundle from "${target.name}"?`)) return;
+    setAppMessage("");
+    try {
+      await api(`/org/apps/${target.id}/bundle`, { method: "DELETE" });
+      setAppMessage("App bundle removed.");
+      setTick((value) => value + 1);
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not remove the app bundle.");
     }
   };
 
@@ -446,19 +506,33 @@ export function OrganizationPortal() {
                   title={selectedApp.name}
                   subtitle={selectedApp.description || "This app is hosted by your organization and opens inside this portal."}
                   actions={
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={showAppList}>
-                      Back to apps
-                    </button>
+                    <>
+                      {selectedApp.has_bundle && isAnalyst && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => void downloadBundle(selectedApp)}
+                        >
+                          Download ZIP
+                        </button>
+                      )}
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={showAppList}>
+                        Back to apps
+                      </button>
+                    </>
                   }
                 >
                   <p className="small muted">
                     The app runs in a sandboxed frame. It cannot read this console&apos;s sign-in token,
-                    local storage or data. It opens only from its HTTPS address.
+                    local storage or data.
+                    {selectedApp.has_bundle
+                      ? " It is served by DEFAULT BANK from the uploaded bundle with a short-lived signed launch link."
+                      : " It opens from its HTTPS address."}
                   </p>
                   <iframe
                     key={selectedApp.id}
                     title={selectedApp.name}
-                    src={selectedApp.embed_url}
+                    src={launchUrl || selectedApp.embed_url}
                     className="app-frame"
                     sandbox="allow-scripts allow-forms allow-popups allow-downloads"
                     referrerPolicy="no-referrer"
@@ -480,7 +554,7 @@ export function OrganizationPortal() {
                           <thead>
                             <tr>
                               <th>Name</th>
-                              <th>HTTPS address</th>
+                              <th>Source</th>
                               <th>Status</th>
                               <th />
                             </tr>
@@ -492,7 +566,18 @@ export function OrganizationPortal() {
                                   <strong>{app.name}</strong>
                                   {app.description && <div className="small muted">{app.description}</div>}
                                 </td>
-                                <td className="mono small">{app.embed_url}</td>
+                                <td className="small">
+                                  {app.has_bundle ? (
+                                    <>
+                                      Hosted bundle · {app.bundle_file_count} files
+                                      <div className="mono muted">{app.bundle_sha256.slice(0, 16)}…</div>
+                                    </>
+                                  ) : app.embed_url ? (
+                                    <span className="mono">{app.embed_url}</span>
+                                  ) : (
+                                    <span className="muted">No link or bundle yet</span>
+                                  )}
+                                </td>
                                 <td>
                                   <Badge value={app.is_active ? "active" : "disabled"} />
                                 </td>
@@ -500,7 +585,7 @@ export function OrganizationPortal() {
                                   <button
                                     type="button"
                                     className="btn btn-primary btn-sm"
-                                    onClick={() => openApp(app)}
+                                    onClick={() => void openApp(app)}
                                   >
                                     Open
                                   </button>
@@ -516,9 +601,15 @@ export function OrganizationPortal() {
                   {isAdmin && (
                     <Card
                       title="Manage bank apps"
-                      subtitle="Only organization administrators can add or change apps. Use a public HTTPS address. Up to 20 apps per organization."
+                      subtitle="Only organization administrators can add or change apps. Add an HTTPS link, or upload the entire static app as a ZIP. Up to 20 apps per organization."
                     >
                       {appMessage && <div className="result-box">{appMessage}</div>}
+                      <p className="small muted">
+                        ZIP rules: static web files only, index.html at the top level, relative asset paths
+                        (for example Vite base &apos;./&apos;), max 5 MB, max 300 files. Server code is not accepted.
+                        Uploaded apps are stored by DEFAULT BANK, served from a signed short-lived link in a
+                        sandboxed frame, and downloaded as a ZIP named after your bank. Downloads are audited.
+                      </p>
                       <h4>Add an app</h4>
                       <form className="form-grid" onSubmit={createApp}>
                         <label className="field">
@@ -531,14 +622,13 @@ export function OrganizationPortal() {
                           />
                         </label>
                         <label className="field">
-                          HTTPS address
+                          HTTPS address (optional)
                           <input
                             type="url"
                             value={newApp.embed_url}
                             maxLength={2048}
                             placeholder="https://app.yourbank.example/portal"
                             onChange={(e) => setNewApp({ ...newApp, embed_url: e.target.value })}
-                            required
                           />
                         </label>
                         <label className="field">
@@ -562,7 +652,7 @@ export function OrganizationPortal() {
                               <thead>
                                 <tr>
                                   <th>Name</th>
-                                  <th>HTTPS address</th>
+                                  <th>Source</th>
                                   <th>Active</th>
                                   <th />
                                 </tr>
@@ -571,25 +661,75 @@ export function OrganizationPortal() {
                                 {apps.map((app) => (
                                   <tr key={app.id}>
                                     <td>{app.name}</td>
-                                    <td className="mono small">{app.embed_url}</td>
+                                    <td className="small">
+                                      {app.has_bundle ? (
+                                        <>
+                                          Uploaded ZIP · {app.bundle_file_count} files
+                                          <div className="mono muted">{app.bundle_sha256.slice(0, 16)}…</div>
+                                        </>
+                                      ) : (
+                                        <span className="mono">{app.embed_url || "No source"}</span>
+                                      )}
+                                    </td>
                                     <td>
                                       <Badge value={app.is_active ? "active" : "disabled"} />
                                     </td>
-                                    <td className="row gap">
-                                      <button
-                                        type="button"
-                                        className="btn btn-ghost btn-sm"
-                                        onClick={() => updateApp(app, { is_active: !app.is_active })}
-                                      >
-                                        {app.is_active ? "Disable" : "Enable"}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn btn-ghost btn-sm"
-                                        onClick={() => void removeApp(app)}
-                                      >
-                                        Remove
-                                      </button>
+                                    <td>
+                                      <div className="row gap wrap">
+                                        <button
+                                          type="button"
+                                          className="btn btn-ghost btn-sm"
+                                          onClick={() => void openApp(app)}
+                                        >
+                                          Open
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="btn btn-ghost btn-sm"
+                                          onClick={() => updateApp(app, { is_active: !app.is_active })}
+                                        >
+                                          {app.is_active ? "Disable" : "Enable"}
+                                        </button>
+                                        <label className="btn btn-ghost btn-sm" style={{ cursor: "pointer" }}>
+                                          {appBusy ? "Uploading…" : app.has_bundle ? "Replace ZIP" : "Upload ZIP"}
+                                          <input
+                                            type="file"
+                                            accept=".zip,application/zip"
+                                            style={{ display: "none" }}
+                                            onChange={(e) => {
+                                              const input = e.currentTarget;
+                                              const file = input.files?.[0];
+                                              input.value = "";
+                                              if (file) void uploadBundle(app, file);
+                                            }}
+                                          />
+                                        </label>
+                                        {app.has_bundle && isAnalyst && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-ghost btn-sm"
+                                            onClick={() => void downloadBundle(app)}
+                                          >
+                                            Download ZIP
+                                          </button>
+                                        )}
+                                        {app.has_bundle && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-ghost btn-sm"
+                                            onClick={() => void removeBundle(app)}
+                                          >
+                                            Remove bundle
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          className="btn btn-ghost btn-sm"
+                                          onClick={() => void removeApp(app)}
+                                        >
+                                          Remove app
+                                        </button>
+                                      </div>
                                     </td>
                                   </tr>
                                 ))}

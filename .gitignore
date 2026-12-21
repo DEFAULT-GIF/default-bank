@@ -6,6 +6,7 @@ __pycache__/
 backend/default_bank.db
 backend/backups/
 backend/reports/
+backend/portal_app_data/
 backend/migrations_tmp.db
 
 # Environment and secrets
