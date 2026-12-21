@@ -30,6 +30,7 @@ def test_alembic_upgrade_head_creates_schema(tmp_path, monkeypatch):
         connection.close()
     expected = {
         "organizations",
+        "organization_apps",
         "rate_limit_hits",
         "users",
         "sessions",

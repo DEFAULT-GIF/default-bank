@@ -12,6 +12,8 @@ This table maps platform controls to where they are implemented and how they are
 | Safe self-sign-up | `/auth/register` creates an inactive viewer; platform admin activation required; password policy; audited as `auth.register` | `test_self_signup_requires_admin_approval` |
 | Organization tenant isolation | `organization_id` on users, events and incidents; org accounts blocked from platform routes (`require_roles`); portal queries scoped (`require_org_roles`, `/org/*`); cross-org IDs return `404` | `test_organization_apply_approval_and_tenant_isolation` |
 | Organization lifecycle control | Platform admin approval/suspension/rejection; approved org admins activated; suspended org users deactivated and `token_version` bumped; audited | Same organization test |
+| Bank apps in the organization portal | `OrganizationApp` scoped by `organization_id`; add/change/remove by `org_admin` only; HTTPS-only public hosts, no credentials, no IP address, standard port, no local/internal host, no link to this platform; max 20 per organization; audited as `org.app.*`; no server-side fetch | `test_org_apps_crud_roles_isolation_and_audit`, `test_org_app_url_and_input_validation`, `test_org_app_limit` |
+| Sandboxed app frames | Portal iframe uses `sandbox` without `allow-same-origin`, `referrerpolicy="no-referrer"`, no platform permissions; frontend CSP allows frames only from `https:` | Frontend build; not viewed in a browser |
 | Session lifecycle and revocation | `sessions` table, `jti` claim, expiry, `revoked_at`, `token_version` | `test_logout_revokes_session` |
 | Signed tokens with expiry | HS256 JWT created/validated with stdlib HMAC; issuer and alg checked | `test_unauthenticated_and_bad_token` |
 | Role-based access control | `app/api/deps.py` `require_admin/analyst/auditor/any` | `test_rbac_permissions`, admin-only tests |
@@ -49,6 +51,7 @@ This table maps platform controls to where they are implemented and how they are
 - The default in-memory rate limiter is per process. `RATE_LIMIT_STORE=database` shares it across instances, but delete-count-insert is not fully atomic (small overshoot possible under simultaneous requests).
 - Registration and organization approval are manual; there is no email verification. Self-registered accounts stay inactive until activated.
 - Organization isolation is row-level scoping in the API and a shared database. Threat indicators are platform-wide. There is no separate database or PostgreSQL row-level security per organization.
+- Bank apps are external sites embedded in a sandboxed frame. The platform does not control their content, availability or security. The sandbox blocks access to the console session, but the app can still show content to the user and can load its own resources. Use only apps that the organization trusts. Some apps may refuse to load in a frame; check the app's frame policy.
 - Chunked request bodies are rejected and `Content-Length` is capped, but a reverse proxy or API gateway is still recommended for protocol-level limits and DoS protection.
 - The offline artifact inspector uses heuristic patterns. It can miss new obfuscation and can flag legitimate scripts; analyst review is required before acting on a result.
 - Production secret checks fail fast at startup, but there is no automatic key rotation.

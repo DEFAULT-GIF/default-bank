@@ -194,5 +194,11 @@ scripts/supply_chain_check.sh         # pip-audit + npm audit reports
   (default `5` per IP per minute), `MAX_REQUEST_BYTES` (default `65536`), and add
   `org_admin,org_analyst` to `MFA_REQUIRED_ROLES` when organization staff must use MFA
   (production default includes them).
+- **Bank apps**: an `org_admin` opens **Bank apps → Manage apps** in the organization portal
+  and adds an app name and public HTTPS address (for example
+  `https://app.yourbank.example/portal`). Members then open the app inside the portal in a
+  sandboxed frame. The sandbox does not give the app access to the console session. Only
+  active apps are seen by `org_analyst` and `org_viewer`; admins can disable or remove apps.
 - **Audit actions**: `auth.register`, `organization.applied`, `organization.updated`,
-  `org.event.ingested`, `org.user.created`, `org.user.updated`.
+  `org.event.ingested`, `org.user.created`, `org.user.updated`, `org.app.created`,
+  `org.app.updated`, `org.app.deleted`.

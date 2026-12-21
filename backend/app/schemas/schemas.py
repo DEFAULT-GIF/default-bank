@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.config import get_settings
+from app.services.org_apps import normalize_embed_url
 from app.events.constants import (
     EVENT_CATEGORIES,
     INCIDENT_CLASSIFICATIONS,
@@ -162,6 +163,59 @@ class OrgUserUpdate(BaseModel):
     role: ORG_ROLE_LITERAL | None = None
     is_active: bool | None = None
     full_name: str | None = Field(default=None, max_length=255)
+
+
+class OrgAppCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    embed_url: str = Field(min_length=8, max_length=2048)
+    description: str = Field(default="", max_length=500)
+    is_active: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _app_name(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if len(value) < 2:
+            raise ValueError("app name is too short")
+        return value
+
+    @field_validator("embed_url")
+    @classmethod
+    def _app_url(cls, value: str) -> str:
+        return normalize_embed_url(value)
+
+
+class OrgAppUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    embed_url: str | None = Field(default=None, min_length=8, max_length=2048)
+    description: str | None = Field(default=None, max_length=500)
+    is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _app_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        value = " ".join(value.split())
+        if len(value) < 2:
+            raise ValueError("app name is too short")
+        return value
+
+    @field_validator("embed_url")
+    @classmethod
+    def _app_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return normalize_embed_url(value)
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self) -> "OrgAppUpdate":
+        if all(
+            value is None
+            for value in (self.name, self.embed_url, self.description, self.is_active)
+        ):
+            raise ValueError("Provide at least one field to update.")
+        return self
 
 
 class UserCreate(BaseModel):
@@ -343,6 +397,8 @@ __all__ = [
     "LoginRequest",
     "MfaDisableRequest",
     "MfaEnableRequest",
+    "OrgAppCreate",
+    "OrgAppUpdate",
     "OrganizationApplyRequest",
     "OrganizationUpdate",
     "OrgUserCreate",

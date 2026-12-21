@@ -25,6 +25,19 @@ export interface Organization {
   user_count?: number;
 }
 
+export interface OrgApp {
+  id: string;
+  organization_id: string;
+  name: string;
+  slug: string;
+  description: string;
+  embed_url: string;
+  is_active: boolean;
+  created_by: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export interface SecurityEvent {
   id: string;
   event_id: string;

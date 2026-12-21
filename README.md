@@ -67,6 +67,7 @@ Every module feeds one unified event pipeline and one risk engine.
 - **Self-service sign-up**: the login page has a **Create account** form (`POST /api/v1/auth/register`). New accounts are created as inactive read-only viewers. A platform administrator must activate them before the first sign-in.
 - **Bank/office registration**: the login page has a **Register bank / office** form (`POST /api/v1/auth/register-organization`). It creates a pending organization and a pending `org_admin` account. A platform administrator approves or rejects the application from **Administration → Organizations**.
 - **Organization portal**: approved organizations get an isolated workspace. Roles are `org_admin`, `org_analyst` and `org_viewer`. Organization accounts can only call `/api/v1/org/*` routes and only see their own organization's events, incidents and users. All platform routes return `403` for them, and platform accounts cannot use the organization portal.
+- **Bank apps**: an organization administrator can add up to 20 apps under **Bank apps → Manage apps**. Each app needs a public HTTPS address. Organization members can open an app inside the portal in a sandboxed frame. The frame cannot read the console session or data. The platform never fetches the app URL. Every add, change and removal is audited.
 - **Approval and suspension**: approving an organization activates waiting organization administrators. Suspending or rejecting an organization disables all its users and revokes their sessions immediately. Every action is audited.
 - **Abuse protection**: in addition to the shared rate limiter and account lockout, sign-up endpoints have a stricter per-IP limit (`REGISTER_RATE_LIMIT_PER_MINUTE`, default 5/min), request bodies are capped (`MAX_REQUEST_BYTES`, default 65536), chunked request bodies are rejected, and registration can be closed with `REGISTRATION_ENABLED=0`.
 - **Sign-in hardening**: TOTP codes are single-use (a reused code is rejected). With `DB_ENV=production`, startup is refused when `JWT_SECRET` is weak/default or `SEED_ADMIN_PASSWORD` is still the default.
@@ -220,7 +221,7 @@ weighting, feedback metrics, correlation, incident workflow and four-eyes approv
 verification and tamper detection, integrity baselines and path-traversal protection, backup
 and restore tests, phishing analysis, simulation scenarios and Alembic migrations.
 
-Current status on the development machine (2026-12-21): **53 tests passed, 1 skipped** (the skipped
+Current status on the development machine (2026-12-21): **56 tests passed, 1 skipped** (the skipped
 PostgreSQL test needs `TEST_POSTGRES_URL`; see
 [docs/operations/CI_AND_DEPLOYMENT.md](docs/operations/CI_AND_DEPLOYMENT.md)).
 

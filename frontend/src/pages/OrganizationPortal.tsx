@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Badge, Card, Empty, ErrorBox, EventTable, Spinner, StatCard, formatTime } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { api } from "../services/api";
-import type { ApiUser, Incident, Organization, SecurityEvent } from "../types";
+import type { ApiUser, Incident, OrgApp, Organization, SecurityEvent } from "../types";
 
 interface OrgMe {
   organization: Organization;
@@ -16,6 +16,8 @@ interface OrgMe {
   latest_events: SecurityEvent[];
   latest_incidents: Incident[];
 }
+
+type PortalTab = "overview" | "apps";
 
 export function OrganizationPortal() {
   const { user, logout } = useAuth();
@@ -32,6 +34,16 @@ export function OrganizationPortal() {
   const [eventMessage, setEventMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [tab, setTab] = useState<PortalTab>("overview");
+  const [apps, setApps] = useState<OrgApp[]>([]);
+  const [appsError, setAppsError] = useState("");
+  const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
+  const [appMessage, setAppMessage] = useState("");
+  const [appBusy, setAppBusy] = useState(false);
+  const [newApp, setNewApp] = useState({ name: "", embed_url: "", description: "" });
+
+  const selectedApp = apps.find((item) => item.id === selectedAppId) ?? null;
+
   const loadSummary = useCallback(() => {
     setError("");
     api<OrgMe>("/org/me")
@@ -47,10 +59,18 @@ export function OrganizationPortal() {
       .catch((err) => setUsersError(err.message));
   }, [isAdmin]);
 
+  const loadApps = useCallback(() => {
+    setAppsError("");
+    api<{ items: OrgApp[] }>("/org/apps")
+      .then((data) => setApps(data.items))
+      .catch((err) => setAppsError(err.message));
+  }, []);
+
   useEffect(() => {
     loadSummary();
     loadUsers();
-  }, [loadSummary, loadUsers, tick]);
+    loadApps();
+  }, [loadSummary, loadUsers, loadApps, tick]);
 
   const createUser = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -103,6 +123,55 @@ export function OrganizationPortal() {
     }
   };
 
+  const openApp = (app: OrgApp) => {
+    setSelectedAppId(app.id);
+    setTab("apps");
+  };
+
+  const showAppList = () => {
+    setSelectedAppId(null);
+    setTab("apps");
+  };
+
+  const createApp = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setAppMessage("");
+    setAppBusy(true);
+    try {
+      await api("/org/apps", { method: "POST", body: newApp });
+      setNewApp({ name: "", embed_url: "", description: "" });
+      setAppMessage("Bank app added.");
+      setTick((value) => value + 1);
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not add the app.");
+    } finally {
+      setAppBusy(false);
+    }
+  };
+
+  const updateApp = async (target: OrgApp, changes: Record<string, unknown>) => {
+    setAppMessage("");
+    try {
+      await api(`/org/apps/${target.id}`, { method: "PATCH", body: changes });
+      setTick((value) => value + 1);
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not update the app.");
+    }
+  };
+
+  const removeApp = async (target: OrgApp) => {
+    if (!window.confirm(`Remove "${target.name}" from the organization portal?`)) return;
+    setAppMessage("");
+    try {
+      await api(`/org/apps/${target.id}`, { method: "DELETE" });
+      if (selectedAppId === target.id) setSelectedAppId(null);
+      setAppMessage("Bank app removed.");
+      setTick((value) => value + 1);
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not remove the app.");
+    }
+  };
+
   return (
     <div className="shell">
       <aside className="sidebar open">
@@ -116,8 +185,44 @@ export function OrganizationPortal() {
         <nav>
           <div className="nav-group">
             <span className="nav-group-label">Workspace</span>
-            <span className="nav-link active">Organization overview</span>
+            <button
+              type="button"
+              className={`nav-link nav-link-btn ${tab === "overview" ? "active" : ""}`}
+              onClick={() => setTab("overview")}
+            >
+              Organization overview
+            </button>
             <span className="nav-link">Scoped to your organization only</span>
+          </div>
+          <div className="nav-group">
+            <span className="nav-group-label">Bank apps</span>
+            {apps.length === 0 && !isAdmin && (
+              <span className="nav-link muted">No apps added yet</span>
+            )}
+            {apps.map((app) => (
+              <button
+                key={app.id}
+                type="button"
+                className={`nav-link nav-link-btn ${
+                  tab === "apps" && selectedAppId === app.id ? "active" : ""
+                }`}
+                onClick={() => openApp(app)}
+              >
+                {app.name}
+                {!app.is_active && isAdmin ? " (disabled)" : ""}
+              </button>
+            ))}
+            {isAdmin && (
+              <button
+                type="button"
+                className={`nav-link nav-link-btn ${
+                  tab === "apps" && selectedAppId === null ? "active" : ""
+                }`}
+                onClick={showAppList}
+              >
+                Manage apps
+              </button>
+            )}
           </div>
         </nav>
         <div className="sidebar-foot">
@@ -155,7 +260,7 @@ export function OrganizationPortal() {
           {error && <ErrorBox message={error} onRetry={loadSummary} />}
           {!summary && !error && <Spinner label="Loading organization overview…" />}
 
-          {summary && (
+          {summary && tab === "overview" && (
             <>
               <div className="grid grid-4">
                 <StatCard label="Organization status" value={<Badge value={summary.organization.status} />} />
@@ -330,6 +435,172 @@ export function OrganizationPortal() {
                     </button>
                   </form>
                 </Card>
+              )}
+            </>
+          )}
+
+          {tab === "apps" && (
+            <>
+              {selectedApp ? (
+                <Card
+                  title={selectedApp.name}
+                  subtitle={selectedApp.description || "This app is hosted by your organization and opens inside this portal."}
+                  actions={
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={showAppList}>
+                      Back to apps
+                    </button>
+                  }
+                >
+                  <p className="small muted">
+                    The app runs in a sandboxed frame. It cannot read this console&apos;s sign-in token,
+                    local storage or data. It opens only from its HTTPS address.
+                  </p>
+                  <iframe
+                    key={selectedApp.id}
+                    title={selectedApp.name}
+                    src={selectedApp.embed_url}
+                    className="app-frame"
+                    sandbox="allow-scripts allow-forms allow-popups allow-downloads"
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                  />
+                </Card>
+              ) : (
+                <>
+                  <Card
+                    title="Bank apps"
+                    subtitle="Apps added by your organization. Each app opens inside this portal in a sandboxed frame."
+                  >
+                    {appsError && <ErrorBox message={appsError} onRetry={loadApps} />}
+                    {apps.length === 0 && !appsError ? (
+                      <Empty text="No apps have been added yet." />
+                    ) : (
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Name</th>
+                              <th>HTTPS address</th>
+                              <th>Status</th>
+                              <th />
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {apps.map((app) => (
+                              <tr key={app.id}>
+                                <td>
+                                  <strong>{app.name}</strong>
+                                  {app.description && <div className="small muted">{app.description}</div>}
+                                </td>
+                                <td className="mono small">{app.embed_url}</td>
+                                <td>
+                                  <Badge value={app.is_active ? "active" : "disabled"} />
+                                </td>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    onClick={() => openApp(app)}
+                                  >
+                                    Open
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </Card>
+
+                  {isAdmin && (
+                    <Card
+                      title="Manage bank apps"
+                      subtitle="Only organization administrators can add or change apps. Use a public HTTPS address. Up to 20 apps per organization."
+                    >
+                      {appMessage && <div className="result-box">{appMessage}</div>}
+                      <h4>Add an app</h4>
+                      <form className="form-grid" onSubmit={createApp}>
+                        <label className="field">
+                          App name
+                          <input
+                            value={newApp.name}
+                            maxLength={80}
+                            onChange={(e) => setNewApp({ ...newApp, name: e.target.value })}
+                            required
+                          />
+                        </label>
+                        <label className="field">
+                          HTTPS address
+                          <input
+                            type="url"
+                            value={newApp.embed_url}
+                            maxLength={2048}
+                            placeholder="https://app.yourbank.example/portal"
+                            onChange={(e) => setNewApp({ ...newApp, embed_url: e.target.value })}
+                            required
+                          />
+                        </label>
+                        <label className="field">
+                          Description
+                          <input
+                            value={newApp.description}
+                            maxLength={500}
+                            onChange={(e) => setNewApp({ ...newApp, description: e.target.value })}
+                          />
+                        </label>
+                        <button className="btn btn-primary" type="submit" disabled={appBusy}>
+                          {appBusy ? "Adding…" : "Add app"}
+                        </button>
+                      </form>
+
+                      {apps.length > 0 && (
+                        <>
+                          <h4>Existing apps</h4>
+                          <div className="table-wrap">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>Name</th>
+                                  <th>HTTPS address</th>
+                                  <th>Active</th>
+                                  <th />
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {apps.map((app) => (
+                                  <tr key={app.id}>
+                                    <td>{app.name}</td>
+                                    <td className="mono small">{app.embed_url}</td>
+                                    <td>
+                                      <Badge value={app.is_active ? "active" : "disabled"} />
+                                    </td>
+                                    <td className="row gap">
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        onClick={() => updateApp(app, { is_active: !app.is_active })}
+                                      >
+                                        {app.is_active ? "Disable" : "Enable"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        onClick={() => void removeApp(app)}
+                                      >
+                                        Remove
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </>
+                      )}
+                    </Card>
+                  )}
+                </>
               )}
             </>
           )}

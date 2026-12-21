@@ -74,6 +74,12 @@ caller's `organization_id`; other organizations' records return `404` or are not
 | GET | `/org/users` | OA | Own organization users. |
 | POST | `/org/users` | OA | Create staff account in the same organization (`role`: `org_admin`, `org_analyst`, `org_viewer`). Audited as `org.user.created`. |
 | PATCH | `/org/users/{id}` | OA | Change role, active flag or name inside the same organization. Cannot change own role or disable self; at least one active `org_admin` is required. Audited as `org.user.updated`. |
+| GET | `/org/apps` | OA, ON, OV | Own organization apps. `org_admin` sees all apps; other roles see active apps only. |
+| POST | `/org/apps` | OA | Add an app (`name`, `embed_url`, optional `description`, `is_active`). `embed_url` must be a public HTTPS URL without credentials and on the standard port. Local/private hosts, IP addresses, other schemes and links back to this platform are rejected (`422`). Limit 20 apps per organization (`409`). Audited as `org.app.created`. |
+| PATCH | `/org/apps/{id}` | OA | Change name, `embed_url`, description or active flag of an own organization app. Other organizations get `404`. Audited as `org.app.updated`. |
+| DELETE | `/org/apps/{id}` | OA | Remove an own organization app. Other organizations get `404`. Returns `204`. Audited as `org.app.deleted`. |
+
+Organization apps are shown in the portal inside an iframe with `sandbox="allow-scripts allow-forms allow-popups allow-downloads"` (no `allow-same-origin`), `referrerpolicy="no-referrer"` and no platform permissions. The backend never requests the app URL.
 
 ## Events
 

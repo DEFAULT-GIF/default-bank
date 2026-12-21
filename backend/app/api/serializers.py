@@ -12,6 +12,7 @@ from app.models import (
     Incident,
     IncidentAction,
     Organization,
+    OrganizationApp,
     RiskAssessment,
     SecurityEvent,
     SessionRecord,
@@ -46,6 +47,21 @@ def organization_out(organization: Organization) -> dict[str, Any]:
         "updated_at": iso_z(organization.updated_at),
         "approved_at": iso_z(organization.approved_at),
         "approved_by": organization.approved_by,
+    }
+
+
+def org_app_out(app: OrganizationApp) -> dict[str, Any]:
+    return {
+        "id": app.id,
+        "organization_id": app.organization_id,
+        "name": app.name,
+        "slug": app.slug,
+        "description": app.description,
+        "embed_url": app.embed_url,
+        "is_active": app.is_active,
+        "created_by": app.created_by,
+        "created_at": iso_z(app.created_at),
+        "updated_at": iso_z(app.updated_at),
     }
 
 

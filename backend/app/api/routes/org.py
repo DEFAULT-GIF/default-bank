@@ -6,9 +6,10 @@ platform routes (see ``app.api.deps``).
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,7 @@ from app.api.serializers import (
     assessment_out,
     event_out,
     incident_out,
+    org_app_out,
     organization_out,
     user_out,
 )
@@ -24,17 +26,43 @@ from app.core.database import get_db
 from app.core.security import hash_password, password_policy_errors
 from app.events.constants import MODULES
 from app.events.pipeline import ingest_event
-from app.models import Incident, IncidentAction, Organization, SecurityEvent, User
+from app.models import (
+    Incident,
+    IncidentAction,
+    Organization,
+    OrganizationApp,
+    SecurityEvent,
+    User,
+)
 from app.modules.audit.service import record_audit
-from app.schemas.schemas import EventIn, OrgUserCreate, OrgUserUpdate
+from app.schemas.schemas import EventIn, OrgAppCreate, OrgAppUpdate, OrgUserCreate, OrgUserUpdate
 
 router = APIRouter(prefix="/org", tags=["organization"])
 
 OPEN_INCIDENT_STATUSES = ("open", "triaged", "investigating", "contained")
+MAX_ORG_APPS = 20
 
 
 def _ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
+
+
+def _unique_app_slug(db: Session, organization_id: str, name: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:56] or "app"
+    candidate = base
+    suffix = 2
+    while (
+        db.scalars(
+            select(OrganizationApp).where(
+                OrganizationApp.organization_id == organization_id,
+                OrganizationApp.slug == candidate,
+            )
+        ).first()
+        is not None
+    ):
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+    return candidate
 
 
 def _other_active_org_admins(db: Session, org_id: str, exclude_id: str) -> int:
@@ -370,3 +398,136 @@ def update_org_user(
     )
     db.commit()
     return user_out(target)
+
+
+@router.get("/apps")
+def org_apps(
+    user: User = Depends(require_org_any),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    filters = [OrganizationApp.organization_id == user.organization_id]
+    if user.role != "org_admin":
+        filters.append(OrganizationApp.is_active.is_(True))
+    rows = db.scalars(
+        select(OrganizationApp)
+        .where(*filters)
+        .order_by(OrganizationApp.created_at.asc())
+    ).all()
+    return {"items": [org_app_out(item) for item in rows], "total": len(rows)}
+
+
+@router.post("/apps", status_code=201)
+def create_org_app(
+    payload: OrgAppCreate,
+    request: Request,
+    user: User = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    count = int(
+        db.scalar(
+            select(func.count())
+            .select_from(OrganizationApp)
+            .where(OrganizationApp.organization_id == user.organization_id)
+        )
+        or 0
+    )
+    if count >= MAX_ORG_APPS:
+        raise HTTPException(status_code=409, detail="Organization app limit reached.")
+    created = OrganizationApp(
+        organization_id=user.organization_id,
+        name=payload.name,
+        slug=_unique_app_slug(db, user.organization_id, payload.name),
+        description=payload.description,
+        embed_url=payload.embed_url,
+        is_active=payload.is_active,
+        created_by=user.email,
+    )
+    db.add(created)
+    db.flush()
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="org.app.created",
+        resource_type="organization_app",
+        resource_id=created.id,
+        details={
+            "organization_id": user.organization_id,
+            "name": created.name,
+            "slug": created.slug,
+            "embed_url": created.embed_url,
+            "is_active": created.is_active,
+        },
+        ip_address=_ip(request),
+    )
+    db.commit()
+    return org_app_out(created)
+
+
+@router.patch("/apps/{app_id}")
+def update_org_app(
+    app_id: str,
+    payload: OrgAppUpdate,
+    request: Request,
+    user: User = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    target = db.get(OrganizationApp, app_id)
+    if target is None or target.organization_id != user.organization_id:
+        raise HTTPException(status_code=404, detail="Organization app not found.")
+    changes: dict[str, Any] = {}
+    if payload.name is not None and payload.name != target.name:
+        changes["name"] = {"from": target.name, "to": payload.name}
+        target.name = payload.name
+    if payload.embed_url is not None and payload.embed_url != target.embed_url:
+        changes["embed_url"] = {"from": target.embed_url, "to": payload.embed_url}
+        target.embed_url = payload.embed_url
+    if payload.description is not None and payload.description != target.description:
+        changes["description"] = {"from": target.description, "to": payload.description}
+        target.description = payload.description
+    if payload.is_active is not None and payload.is_active != target.is_active:
+        changes["is_active"] = {"from": target.is_active, "to": payload.is_active}
+        target.is_active = payload.is_active
+    if changes:
+        record_audit(
+            db,
+            actor=user.email,
+            actor_role=user.role,
+            action="org.app.updated",
+            resource_type="organization_app",
+            resource_id=target.id,
+            details={"organization_id": user.organization_id, "changes": changes},
+            ip_address=_ip(request),
+        )
+        db.commit()
+    return org_app_out(target)
+
+
+@router.delete("/apps/{app_id}", status_code=204)
+def delete_org_app(
+    app_id: str,
+    request: Request,
+    user: User = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> Response:
+    target = db.get(OrganizationApp, app_id)
+    if target is None or target.organization_id != user.organization_id:
+        raise HTTPException(status_code=404, detail="Organization app not found.")
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="org.app.deleted",
+        resource_type="organization_app",
+        resource_id=target.id,
+        details={
+            "organization_id": user.organization_id,
+            "name": target.name,
+            "slug": target.slug,
+            "embed_url": target.embed_url,
+        },
+        ip_address=_ip(request),
+    )
+    db.delete(target)
+    db.commit()
+    return Response(status_code=204)
