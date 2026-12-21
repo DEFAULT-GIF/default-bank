@@ -1,0 +1,81 @@
+"""Application configuration, loaded from environment variables."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+REPO_DIR = BACKEND_DIR.parent
+
+
+def _csv(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_name: str
+    environment: str
+    database_url: str
+    jwt_secret: str
+    access_token_minutes: int
+    pbkdf2_iterations: int
+    login_max_failures: int
+    login_lockout_minutes: int
+    rate_limit_per_minute: int
+    auth_rate_limit_per_minute: int
+    cors_origins: list[str]
+    watch_root: str
+    backup_dir: str
+    incident_auto_threshold: float
+    correlation_window_minutes: int
+    correlation_min_events: int
+    detection_window_minutes: int
+    protected_brands: list[str]
+    protected_domains: list[str]
+    seed_admin_email: str
+    seed_admin_password: str
+    seed_demo_data: bool
+    max_metadata_bytes: int
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    db_url = os.environ.get(
+        "DATABASE_URL", f"sqlite:///{(BACKEND_DIR / 'default_bank.db').as_posix()}"
+    )
+    return Settings(
+        app_name="DEFAULT BANK",
+        environment=os.environ.get("DB_ENV", "development"),
+        database_url=db_url,
+        jwt_secret=os.environ.get("JWT_SECRET", "dev-only-change-me-before-any-real-use"),
+        access_token_minutes=int(os.environ.get("ACCESS_TOKEN_MINUTES", "60")),
+        pbkdf2_iterations=int(os.environ.get("PBKDF2_ITERATIONS", "600000")),
+        login_max_failures=int(os.environ.get("LOGIN_MAX_FAILURES", "5")),
+        login_lockout_minutes=int(os.environ.get("LOGIN_LOCKOUT_MINUTES", "15")),
+        rate_limit_per_minute=int(os.environ.get("RATE_LIMIT_PER_MINUTE", "240")),
+        auth_rate_limit_per_minute=int(os.environ.get("AUTH_RATE_LIMIT_PER_MINUTE", "20")),
+        cors_origins=_csv(
+            os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+        ),
+        watch_root=os.environ.get("INTEGRITY_WATCH_ROOT", str(BACKEND_DIR)),
+        backup_dir=os.environ.get("BACKUP_DIR", str(BACKEND_DIR / "backups")),
+        incident_auto_threshold=float(os.environ.get("INCIDENT_AUTO_THRESHOLD", "70")),
+        correlation_window_minutes=int(os.environ.get("CORRELATION_WINDOW_MINUTES", "15")),
+        correlation_min_events=int(os.environ.get("CORRELATION_MIN_EVENTS", "3")),
+        detection_window_minutes=int(os.environ.get("DETECTION_WINDOW_MINUTES", "10")),
+        protected_brands=_csv(
+            os.environ.get("PROTECTED_BRANDS", "defaultbank,defaultbankbd")
+        ),
+        protected_domains=_csv(
+            os.environ.get(
+                "PROTECTED_DOMAINS", "defaultbank.com.bd,defaultbank.com,defaultbank.example"
+            )
+        ),
+        seed_admin_email=os.environ.get("SEED_ADMIN_EMAIL", "admin@defaultbank.local"),
+        seed_admin_password=os.environ.get("SEED_ADMIN_PASSWORD", "ChangeMe!DefaultBank1"),
+        seed_demo_data=os.environ.get("SEED_DEMO_DATA", "0") == "1",
+        max_metadata_bytes=int(os.environ.get("MAX_METADATA_BYTES", "16384")),
+    )

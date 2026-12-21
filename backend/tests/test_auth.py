@@ -1,0 +1,119 @@
+"""Authentication, MFA, session and RBAC tests."""
+from __future__ import annotations
+
+import time
+
+from app.core.security import totp_code
+from tests.helpers import ADMIN_EMAIL, USER_PASSWORD, auth_headers, login, make_user
+
+
+def test_login_me_and_security_headers(client):
+    response = login(client)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["user"]["email"] == ADMIN_EMAIL
+    assert body["user"]["role"] == "admin"
+    me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"})
+    assert me.status_code == 200
+    assert me.json()["email"] == ADMIN_EMAIL
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.headers["x-frame-options"] == "DENY"
+    assert health.headers["x-content-type-options"] == "nosniff"
+    assert "content-security-policy" in health.headers
+    assert health.json()["status"] == "ok"
+
+
+def test_unauthenticated_and_bad_token(client):
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert client.get("/api/v1/events", headers={"Authorization": "Bearer not-a-token"}).status_code == 401
+
+
+def test_lockout_after_repeated_failures(client):
+    for _ in range(5):
+        response = login(client, password="WrongPassword!1")
+        assert response.status_code == 401
+    blocked = login(client)
+    assert blocked.status_code == 423
+
+
+def test_logout_revokes_session(client):
+    token = login(client).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
+    assert client.post("/api/v1/auth/logout", headers=headers).status_code == 200
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+
+def test_mfa_lifecycle(client):
+    headers = auth_headers(client)
+    setup = client.post("/api/v1/auth/mfa/setup", headers=headers)
+    assert setup.status_code == 200
+    secret = setup.json()["secret"]
+    bad = client.post("/api/v1/auth/mfa/enable", headers=headers, json={"code": "000000"})
+    assert bad.status_code == 400
+    code = totp_code(secret, int(time.time() // 30))
+    enabled = client.post("/api/v1/auth/mfa/enable", headers=headers, json={"code": code})
+    assert enabled.status_code == 200
+    assert enabled.json()["user"]["mfa_enabled"] is True
+
+    no_code = login(client)
+    assert no_code.status_code == 401
+    assert "MFA" in no_code.json()["detail"]
+    valid_code = totp_code(secret, int(time.time() // 30))
+    ok = login(client, totp_code=valid_code)
+    assert ok.status_code == 200, ok.text
+
+    disabled = client.post("/api/v1/auth/mfa/disable", headers=headers, json={"password": "WrongPassword!1"})
+    assert disabled.status_code == 401
+    disabled = client.post("/api/v1/auth/mfa/disable", headers=headers, json={"password": "AdminPass!12345"})
+    assert disabled.status_code == 200
+    assert login(client).status_code == 200
+
+
+def test_rbac_permissions(client, admin_headers):
+    make_user(client, admin_headers, "viewer@test.local", "viewer")
+    make_user(client, admin_headers, "analyst@test.local", "analyst")
+    make_user(client, admin_headers, "auditor@test.local", "auditor")
+    viewer = auth_headers(client, "viewer@test.local", USER_PASSWORD)
+    analyst = auth_headers(client, "analyst@test.local", USER_PASSWORD)
+    auditor = auth_headers(client, "auditor@test.local", USER_PASSWORD)
+
+    assert client.get("/api/v1/dashboard/overview", headers=viewer).status_code == 200
+    assert client.post("/api/v1/events/ingest", headers=viewer, json={}).status_code in (403, 422)
+    assert client.post(
+        "/api/v1/events/ingest",
+        headers=viewer,
+        json={"source_module": "identity", "category": "login_failure", "entity_id": "user:x"},
+    ).status_code == 403
+    assert client.post(
+        "/api/v1/events/ingest",
+        headers=analyst,
+        json={"source_module": "identity", "category": "login_failure", "entity_id": "user:x"},
+    ).status_code == 201
+    assert client.get("/api/v1/audit", headers=viewer).status_code == 403
+    assert client.get("/api/v1/audit", headers=analyst).status_code == 403
+    assert client.get("/api/v1/audit", headers=auditor).status_code == 200
+    assert client.post(
+        "/api/v1/events/ingest",
+        headers=auditor,
+        json={"source_module": "identity", "category": "login_failure", "entity_id": "user:x"},
+    ).status_code == 403
+    assert client.get("/api/v1/users", headers=analyst).status_code == 403
+    assert client.get("/api/v1/users", headers=admin_headers).status_code == 200
+
+
+def test_password_policy_and_unique_email(client, admin_headers):
+    weak = client.post(
+        "/api/v1/users",
+        headers=admin_headers,
+        json={"email": "weak@test.local", "password": "short", "role": "viewer"},
+    )
+    assert weak.status_code == 422
+    make_user(client, admin_headers, "dup@test.local", "viewer")
+    duplicate = client.post(
+        "/api/v1/users",
+        headers=admin_headers,
+        json={"email": "dup@test.local", "password": "AnotherPass!123", "role": "viewer"},
+    )
+    assert duplicate.status_code == 409
