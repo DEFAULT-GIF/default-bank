@@ -219,6 +219,10 @@ Offline phishing evaluation on the curated dataset (`simulation/datasets/phishin
 (TP 14, FP 0, FN 0, TN 12). This is a small curated dataset, not a production benchmark; see
 [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for the limitations.
 
+GitHub Actions CI (`ci.yml`) passed all four jobs (`backend`, `frontend`, `postgres`, `audit`)
+on run 50747777529 for commit `1d66dae`. The `postgres` job applies the Alembic migration and
+runs the round-trip test against PostgreSQL 16.
+
 Processing latency, throughput and availability benchmarks have **not** been measured and are
 not claimed.
 

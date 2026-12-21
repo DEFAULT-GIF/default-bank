@@ -1,9 +1,9 @@
 # opencode status
 
 status: DONE
-updated: 2026-12-21T13:30:00Z
+updated: 2026-12-21T07:10:00Z
 branch: main
-head: see `git log --oneline -3` on `main`
+head: 1d66dae (feature commit; docs status update follows)
 done:
 - T1 completed by Buffy on main: `.github/workflows/ci.yml` (backend, frontend, PostgreSQL, non-blocking audit jobs)
 - T2 completed by Buffy on main: `backend/tests/test_platform_postgres.py` and `docs/operations/CI_AND_DEPLOYMENT.md`
@@ -32,8 +32,8 @@ files_changed:
 - frontend/src/hooks/useAuth.tsx, frontend/src/pages/MfaEnrollment.tsx (new), frontend/src/App.tsx, frontend/src/types.ts, frontend/package-lock.json (new)
 - README.md, DEVELOPMENT_STATUS.md, docs/api/API.md, docs/security/SECURITY_CONTROLS.md, docs/operations/OPERATIONS.md
 - infrastructure/configuration/.env.example, docker-compose.yml
-tests: backend pytest 41 passed, 1 skipped (PostgreSQL test needs TEST_POSTGRES_URL); frontend build passed
-known_issues: Docker, PostgreSQL, pg_dump and pip-audit are not installed on the development machine; GitHub Actions run not observed locally
+tests: backend pytest 41 passed, 1 skipped (PostgreSQL test needs TEST_POSTGRES_URL); frontend build passed; GitHub Actions CI run 50747777529 passed all 4 jobs (backend, frontend, postgres, audit)
+known_issues: Docker, local PostgreSQL, pg_dump and pip-audit are not installed on the development machine; CI postgres job verified PostgreSQL migration and round-trip; Docker Compose stack and real pg_dump backup not run
 integration_needed:
 - none
 next_commands:

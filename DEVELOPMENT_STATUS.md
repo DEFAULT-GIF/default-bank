@@ -32,9 +32,12 @@ Last updated: 2026-12-21 (after completion of platform, CI, export and security-
 
 ## Incomplete or not verified
 
-- **Docker images / PostgreSQL runtime**: Dockerfiles, `docker-compose.yml` and the `postgres` CI job
-  are written, but Docker and PostgreSQL were not available in this environment. The optional
-  `test_platform_postgres.py` test skips without `TEST_POSTGRES_URL`; it was not run here.
+- **Docker images / PostgreSQL runtime**: Dockerfiles and `docker-compose.yml` are written, but
+  Docker was not available in this environment, so the images and the Compose stack were not
+  built or started locally. PostgreSQL itself **was** verified in CI: the `postgres` job (PostgreSQL
+  16 service) applied `alembic upgrade head` and passed `tests/test_platform_postgres.py` in
+  GitHub Actions run 50747777529 on commit `1d66dae`. The same test skips without
+  `TEST_POSTGRES_URL` in the local SQLite suite.
 - **Dependency vulnerability audit**: `scripts/dependency_audit.sh` and
   `scripts/supply_chain_check.sh` require `pip-audit`, which is not installed in the project
   environment, so the Python audit was not run and no Python audit results are claimed; the
@@ -42,8 +45,8 @@ Last updated: 2026-12-21 (after completion of platform, CI, export and security-
   `npm audit --omit=dev` **was** run locally: it first reported 2 advisories in
   `react-router-dom` 6.x, so the dependency was upgraded to `react-router-dom` 7.18.8 (major
   version), the frontend build passed, and the rerun reported 0 vulnerabilities.
-- **GitHub Actions run**: the workflow commands were run locally, but the workflow itself was not
-  observed on GitHub's runners from this machine.
+- **GitHub Actions run**: verified. Run 50747777529 on commit `1d66dae` completed with all four
+  jobs successful: `backend`, `frontend`, `postgres` and `audit`.
 - **Real `pg_dump` backup**: the script error paths and output files were tested with a stub
   `pg_dump`; a real PostgreSQL dump/restore was not run.
 - **Latency, throughput and availability benchmarks**: not measured, so not reported.
@@ -72,6 +75,9 @@ Command: `cd backend && python -m pytest` (2026-12-21)
   export roles/filters/audit, syslog disabled by default and loopback UDP forwarding.
 - Frontend: `npm run build` (`tsc --noEmit && vite build`) succeeded.
 - Alembic: `upgrade head` applied to a fresh SQLite database (`e8cd85ea5813` → `7c2f9b1d4a10`).
+- CI on GitHub Actions: run 50747777529 on commit `1d66dae` passed all jobs (`backend`,
+  `frontend`, `postgres`, `audit`). The `postgres` job applied the migration and passed the
+  round-trip test against a PostgreSQL 16 service container.
 
 ### Phishing evaluation (measured)
 

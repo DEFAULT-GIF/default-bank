@@ -31,10 +31,11 @@ cd frontend && npm run build
 # result: TypeScript check and Vite build succeeded
 ```
 
-Status of the workflow itself: the YAML was checked locally and its commands were run locally
-as listed above. The GitHub Actions run has not been observed on this development machine; check
-the repository **Actions** tab for the latest result. The `postgres` job could not be run here
-because Docker and PostgreSQL were not installed.
+Status of the workflow itself: **verified on GitHub Actions**. Run 50747777529 on commit
+`1d66dae` completed with all four jobs successful: `backend`, `frontend`, `postgres` and `audit`.
+The `postgres` job started a PostgreSQL 16 service container, applied `alembic upgrade head` and
+passed `tests/test_platform_postgres.py` (see the repository **Actions** tab). Locally the
+PostgreSQL test is skipped without `TEST_POSTGRES_URL`.
 
 ## 2. PostgreSQL verification test
 
@@ -54,7 +55,8 @@ python -m pytest -q tests/test_platform_postgres.py
 ```
 
 Without the variable the test is reported as skipped and the rest of the suite uses temporary
-SQLite databases.
+SQLite databases. The test passed in the CI `postgres` job (run 50747777529); it was not run
+locally because PostgreSQL was not installed on the development machine.
 
 ## 3. Docker Compose stack
 
@@ -136,8 +138,11 @@ Local result (2026-12-21):
 
 ## 6. Not verified in this environment
 
-- Building or running the Docker images and the PostgreSQL Compose stack.
-- A real `pg_dump` backup and restore against PostgreSQL.
-- The GitHub Actions workflow on GitHub's runners (commands were run locally as listed above).
-- `pip-audit` results for the backend requirements.
-- Runtime browser testing of react-router-dom 7.18.8 beyond the successful typecheck/build.
+- Building or running the Docker images and the PostgreSQL Compose stack (Docker was not installed
+  locally; PostgreSQL and the migration are covered by the successful CI `postgres` job).
+- A real `pg_dump` backup and restore against PostgreSQL (the script was tested with a stub
+  `pg_dump` for file, checksum, metadata and error paths).
+- `pip-audit` results for the backend requirements (the tool is not installed locally; the CI
+  `audit` job runs it in non-blocking mode).
+- Runtime browser testing of react-router-dom 7.18.8 beyond the successful typecheck/build and
+  loading the login page in the preview.
