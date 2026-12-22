@@ -210,6 +210,11 @@ scripts/supply_chain_check.sh         # pip-audit + npm audit reports
   (`<organization-slug>-<app-slug>.zip`) with a checksum manifest only after approval. The
   scan is a pattern check, not antivirus; reviewers must still inspect the app. Use a separate
   domain and a reverse proxy/WAF in production.
+- **Built-in demo apps**: on **Manage apps**, admins can import **Demo Mobile Banking**,
+  **Demo Transfer Desk** or **Demo Spending Insights**. They contain fake data only and carry
+  a **Demo · No real money** banner. Importing uses the same ZIP validation, security scan and
+  two-admin approval as an upload (`is_demo = true`, starts `pending`). They are samples for
+  showing the portal; they do not connect to any bank.
 - **Bank app storage**: uploaded files go to `APP_BUNDLE_DIR` (default `backend/portal_app_data`;
   Compose uses a private volume at `/data/portal-apps`). Back up this directory with the
   database. Deleting an app or its bundle removes the stored files.

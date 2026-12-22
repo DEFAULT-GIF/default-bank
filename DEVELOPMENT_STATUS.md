@@ -24,6 +24,7 @@ Last updated: 2026-12-22 (after cookie sessions, scrypt, encrypted MFA secrets, 
 | Bank app bundles, signed hosting and branded download | Complete | `POST/DELETE /org/apps/{id}/bundle`, `POST /org/apps/{id}/launch`, `GET /org/apps/{id}/download`, `/api/v1/portal-apps/{signed-token}/...`; safe ZIP parsing (static files only, `index.html`, caps, no traversal/symlinks/hidden/server code), disk storage under `APP_BUNDLE_DIR`, sandbox CSP without same-origin, `frame-ancestors` from `CORS_ORIGINS`, 10-minute signed launch links, ZIP download named `<organization-slug>-<app-slug>.zip` with checksum manifest, audits; migration `d6c9a1f3e4b5` |
 | Cookie sessions, CSRF protection, scrypt and encrypted MFA secrets | Complete | Login sets HttpOnly SameSite=Strict `db_session` and readable `db_csrf`; unsafe cookie requests need `X-CSRF-Token`; Bearer API clients unchanged; scrypt password hashing with PBKDF2 upgrade at login; TOTP secrets AES-256-GCM encrypted at rest; migration `f7a1b3c5d6e8`; tests and browser checks at 390px and 1280px |
 | Bank app static security scan and two-person publish approval | Complete | `scan_bundle` blocks malware signatures, crypto-mining names, `eval`/`new Function`, external/script form actions; stores review warnings; uploads start `pending`; a different `org_admin` must approve or reject; only approved bundles launch, download, appear to members or serve; audited; UI Approve/Reject controls |
+| Built-in demo banking apps | Complete | Three static demo apps (`mobile-banking`, `transfer-desk`, `spending-insights`) in `app/services/demo_apps.py`; import builds a ZIP in memory and reuses validation, security scan, storage, pending status and two-admin approval; `is_demo` flag via migration `a1b2c3d4e5f6`; labelled Demo · No real money; audited; tests and browser checks at 390px and 1280px |
 | Frontend dependency upgrade | Complete | React 19.3.1, Vite 8.4.5, plugin-react 6.3.1, types 19.x; `npm audit` 0 vulnerabilities; GitHub Dependabot 0 open alerts; build passes |
 | Request-abuse protection | Complete | Per-IP sliding windows, stricter registration limit, 64 KiB body cap (`MAX_REQUEST_BYTES`), optional shared database store, account lockout |
 | Shared rate-limit store option | Complete | `RATE_LIMIT_STORE=database` stores windows in `rate_limit_hits`; memory fallback when the store is unavailable |
@@ -78,7 +79,7 @@ Last updated: 2026-12-22 (after cookie sessions, scrypt, encrypted MFA secrets, 
 
 Command: `cd backend && python -m pytest` (2026-12-22)
 
-- **64 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
+- **66 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
   `TEST_POSTGRES_URL`; two environment deprecation warnings from the HTTP test client and Alembic).
 - Coverage areas: auth, MFA lifecycle, lockout, session revocation, RBAC, password policy,
   mandatory MFA policy (restricted enrolment session, session upgrade, MFA disable block),
@@ -97,10 +98,11 @@ Command: `cd backend && python -m pytest` (2026-12-22)
   launch tokens, sandbox CSP, path fallback, branded download, checksum manifest, audits),
   bundle security scan blocking malware/unsafe code, two-person approve/reject review,
   HttpOnly cookie login and CSRF rejection, Bearer compatibility, scrypt hashing and legacy
-  PBKDF2 upgrade, encrypted TOTP secrets at rest and legacy plaintext upgrade.
+  PBKDF2 upgrade, encrypted TOTP secrets at rest and legacy plaintext upgrade, built-in demo
+  app catalog/import roles, demo bundle scan results and two-admin approval/launch/download.
 - Frontend: `npm run build` (`tsc --noEmit && vite build`) succeeded.
 - Alembic: `upgrade head` applied to a fresh SQLite database (`e8cd85ea5813` → `7c2f9b1d4a10`
-  → `9b4d2e6f8a11` → `c4a7e9d1b2f3` → `d5b8f0e2c3a4` → `d6c9a1f3e4b5` → `f7a1b3c5d6e8`).
+  → `9b4d2e6f8a11` → `c4a7e9d1b2f3` → `d5b8f0e2c3a4` → `d6c9a1f3e4b5` → `f7a1b3c5d6e8` → `a1b2c3d4e5f6`).
 - CI on GitHub Actions: run 50747777529 on commit `1d66dae` passed all jobs (`backend`,
   `frontend`, `postgres`, `audit`). The `postgres` job applied the migration and passed the
   round-trip test against a PostgreSQL 16 service container.

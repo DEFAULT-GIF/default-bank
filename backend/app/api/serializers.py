@@ -70,6 +70,7 @@ def org_app_out(app: OrganizationApp) -> dict[str, Any]:
         "bundle_approved_at": iso_z(app.bundle_approved_at),
         "bundle_review_note": app.bundle_review_note,
         "bundle_scan_summary": app.bundle_scan_summary or {},
+        "is_demo": bool(app.is_demo),
         "created_by": app.created_by,
         "created_at": iso_z(app.created_at),
         "updated_at": iso_z(app.updated_at),

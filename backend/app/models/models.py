@@ -53,6 +53,7 @@ class OrganizationApp(Base):
     bundle_approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     bundle_review_note: Mapped[str] = mapped_column(Text, default="")
     bundle_scan_summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     created_by: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

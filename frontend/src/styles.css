@@ -377,6 +377,7 @@ p { margin: 0 0 10px; }
 .badge-auditor { background: rgba(240, 192, 74, 0.15); color: #f2cd6a; border-color: rgba(240, 192, 74, 0.35); }
 .badge-viewer { background: rgba(147, 160, 134, 0.15); color: #c2cdb6; border-color: rgba(147, 160, 134, 0.35); }
 .badge-org_admin { background: rgba(201, 244, 63, 0.16); color: var(--accent); border-color: rgba(201, 244, 63, 0.4); }
+.badge-demo { background: rgba(201, 244, 63, 0.12); color: var(--accent); border-color: rgba(201, 244, 63, 0.32); }
 
 .app-frame {
   width: 100%;

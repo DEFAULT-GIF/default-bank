@@ -52,6 +52,7 @@ export interface OrgApp {
     finding_count?: number;
     findings?: Array<{ rule: string; severity: string; file: string; detail: string }>;
   };
+  is_demo: boolean;
   created_by: string;
   created_at?: string | null;
   updated_at?: string | null;

@@ -43,6 +43,9 @@ export function OrganizationPortal() {
   const [appMessage, setAppMessage] = useState("");
   const [appBusy, setAppBusy] = useState(false);
   const [newApp, setNewApp] = useState({ name: "", embed_url: "", description: "" });
+  const [demoApps, setDemoApps] = useState<
+    Array<{ id: string; name: string; summary: string; description: string }>
+  >([]);
 
   const selectedApp = apps.find((item) => item.id === selectedAppId) ?? null;
 
@@ -80,11 +83,21 @@ export function OrganizationPortal() {
       .catch((err) => setAppsError(err.message));
   }, []);
 
+  const loadDemoApps = useCallback(() => {
+    if (!isAdmin) return;
+    api<{ items: Array<{ id: string; name: string; summary: string; description: string }> }>(
+      "/org/demo-apps",
+    )
+      .then((data) => setDemoApps(data.items))
+      .catch(() => setDemoApps([]));
+  }, [isAdmin]);
+
   useEffect(() => {
     loadSummary();
     loadUsers();
     loadApps();
-  }, [loadSummary, loadUsers, loadApps, tick]);
+    loadDemoApps();
+  }, [loadSummary, loadUsers, loadApps, loadDemoApps, tick]);
 
   const createUser = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -183,6 +196,22 @@ export function OrganizationPortal() {
       setTick((value) => value + 1);
     } catch (err: any) {
       setAppMessage(err.message ?? "Could not add the app.");
+    } finally {
+      setAppBusy(false);
+    }
+  };
+
+  const addDemoApp = async (demoId: string) => {
+    setAppMessage("");
+    setAppBusy(true);
+    try {
+      const created = await api<OrgApp>(`/org/demo-apps/${demoId}/import`, { method: "POST" });
+      setAppMessage(
+        `${created.name} added as pending review. A second organization administrator must approve it before it can open.`,
+      );
+      setTick((value) => value + 1);
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not add the demo app.");
     } finally {
       setAppBusy(false);
     }
@@ -653,7 +682,8 @@ export function OrganizationPortal() {
                             {apps.map((app) => (
                               <tr key={app.id}>
                                 <td>
-                                  <strong>{app.name}</strong>
+                                  <strong>{app.name}</strong>{" "}
+                                  {app.is_demo && <Badge value="demo" title="Built-in sample app. No real money." />}
                                   {app.description && <div className="small muted">{app.description}</div>}
                                 </td>
                                 <td className="small">
@@ -661,6 +691,7 @@ export function OrganizationPortal() {
                                     <>
                                       Hosted bundle · {app.bundle_file_count} files
                                       <div className="mono muted">{app.bundle_sha256.slice(0, 16)}…</div>
+                                      {app.is_demo && <div className="small muted">Demo only · No real money</div>}
                                       {isAdmin && (
                                         <div className="small muted">{bundleStatusText(app)}</div>
                                       )}
@@ -711,6 +742,30 @@ export function OrganizationPortal() {
                         are stored by DEFAULT BANK, served from a signed short-lived link in a sandboxed frame,
                         and downloaded as a ZIP named after your bank. Downloads are audited.
                       </p>
+                      {demoApps.length > 0 && (
+                        <>
+                          <h4>Built-in demo apps</h4>
+                          <p className="small muted">
+                            Static sample apps with fake data and no real money. They pass through the same
+                            security scan and need approval by a second organization admin before they open.
+                          </p>
+                          <div className="row gap wrap">
+                            {demoApps.map((demo) => (
+                              <button
+                                key={demo.id}
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                title={demo.summary}
+                                disabled={appBusy}
+                                onClick={() => void addDemoApp(demo.id)}
+                              >
+                                + {demo.name}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+
                       <h4>Add an app</h4>
                       <form className="form-grid" onSubmit={createApp}>
                         <label className="field">
@@ -761,11 +816,15 @@ export function OrganizationPortal() {
                               <tbody>
                                 {apps.map((app) => (
                                   <tr key={app.id}>
-                                    <td>{app.name}</td>
+                                    <td>
+                                      {app.name}{" "}
+                                      {app.is_demo && <Badge value="demo" title="Built-in sample app. No real money." />}
+                                    </td>
                                     <td className="small">
                                       {app.has_bundle ? (
                                         <>
-                                          Uploaded ZIP · {app.bundle_file_count} files
+                                          {app.is_demo ? "Built-in demo" : "Uploaded ZIP"} · {app.bundle_file_count} files
+                                          {app.is_demo && <div className="small muted">No real money · Fake sample data</div>}
                                           <div className="mono muted">{app.bundle_sha256.slice(0, 16)}…</div>
                                           <div className="small muted">{bundleStatusText(app)}</div>
                                           {Boolean(app.bundle_scan_summary?.warning_count) && (

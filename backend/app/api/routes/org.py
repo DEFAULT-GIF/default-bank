@@ -45,6 +45,7 @@ from app.schemas.schemas import (
     OrgUserCreate,
     OrgUserUpdate,
 )
+from app.services.demo_apps import DEMO_APPS, build_demo_zip, list_demo_apps
 from app.services.org_app_bundles import (
     BundleError,
     build_release_zip,
@@ -452,6 +453,126 @@ def org_apps(
         .order_by(OrganizationApp.created_at.asc())
     ).all()
     return {"items": [org_app_out(item) for item in rows], "total": len(rows)}
+
+
+@router.get("/demo-apps")
+def get_demo_apps(user: User = Depends(require_org_admin)) -> dict[str, Any]:
+    """List built-in demo apps that an organization admin can import."""
+    return {"items": list_demo_apps()}
+
+
+@router.post("/demo-apps/{demo_id}/import", status_code=201)
+def import_demo_app(
+    demo_id: str,
+    request: Request,
+    user: User = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Add a built-in demo app through the same ZIP scan and approval flow."""
+    raw = build_demo_zip(demo_id)
+    if raw is None:
+        raise HTTPException(status_code=404, detail="Demo app not found.")
+    meta = DEMO_APPS[demo_id]
+    existing = db.scalars(
+        select(OrganizationApp).where(
+            OrganizationApp.organization_id == user.organization_id,
+            OrganizationApp.name == meta["name"],
+        )
+    ).first()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="This demo app is already in your organization.")
+    count = int(
+        db.scalar(
+            select(func.count())
+            .select_from(OrganizationApp)
+            .where(OrganizationApp.organization_id == user.organization_id)
+        )
+        or 0
+    )
+    if count >= MAX_ORG_APPS:
+        raise HTTPException(status_code=409, detail="Organization app limit reached.")
+    try:
+        parsed = parse_bundle(raw)
+    except BundleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    scan = scan_bundle(parsed)
+    if scan["blocking_count"]:
+        labels = sorted(
+            {f"{item['rule']} in {item['file']}" for item in scan["findings"] if item["severity"] == "block"}
+        )
+        raise HTTPException(
+            status_code=422,
+            detail="Demo app failed the security scan: " + "; ".join(labels[:10]),
+        )
+    created = OrganizationApp(
+        organization_id=user.organization_id,
+        name=meta["name"],
+        slug=_unique_app_slug(db, user.organization_id, meta["name"]),
+        description=meta["description"],
+        embed_url="",
+        is_active=True,
+        is_demo=True,
+        created_by=user.email,
+        bundle_sha256=parsed.sha256,
+        bundle_size_bytes=parsed.size_bytes,
+        bundle_file_count=parsed.file_count,
+        bundle_uploaded_by=user.email,
+        bundle_uploaded_at=utcnow(),
+        bundle_status="pending",
+        bundle_approved_by="",
+        bundle_approved_at=None,
+        bundle_review_note="",
+        bundle_scan_summary=scan,
+    )
+    db.add(created)
+    db.flush()
+    try:
+        store_bundle(created.id, parsed)
+    except (BundleError, OSError) as exc:
+        db.rollback()
+        remove_bundle(created.id)
+        raise HTTPException(status_code=500, detail="Could not store the demo app bundle.") from exc
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="org.app.created",
+        resource_type="organization_app",
+        resource_id=created.id,
+        details={
+            "organization_id": user.organization_id,
+            "name": created.name,
+            "slug": created.slug,
+            "embed_url": created.embed_url,
+            "is_active": created.is_active,
+            "is_demo": True,
+        },
+        ip_address=_ip(request),
+    )
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="org.app.bundle_uploaded",
+        resource_type="organization_app",
+        resource_id=created.id,
+        details={
+            "organization_id": user.organization_id,
+            "app_id": created.id,
+            "sha256": parsed.sha256,
+            "size_bytes": parsed.size_bytes,
+            "file_count": parsed.file_count,
+            "previous_sha256": "",
+            "status": "pending",
+            "scan_status": scan["status"],
+            "scan_warnings": scan["warning_count"],
+            "demo_id": demo_id,
+        },
+        ip_address=_ip(request),
+    )
+    db.commit()
+    db.refresh(created)
+    return org_app_out(created)
 
 
 @router.post("/apps", status_code=201)

@@ -63,4 +63,5 @@ def test_alembic_upgrade_head_creates_schema(tmp_path, monkeypatch):
         "bundle_approved_at",
         "bundle_review_note",
         "bundle_scan_summary",
+        "is_demo",
     } <= app_columns
