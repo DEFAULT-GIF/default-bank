@@ -47,14 +47,14 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: Install audit tools
-        run: python -m pip install pip-audit bandit "cyclonedx-bom>=5,<8"
+        run: python -m pip install pip-audit bandit "cyclonedx-bom>=7,<8"
       - name: Audit Python dependencies (blocking)
         run: python -m pip_audit -r backend/requirements.txt
       - name: Static analysis with Bandit (blocking on medium and high)
         working-directory: backend
         run: python -m bandit -r app -ll -q
       - name: Generate Python SBOM
-        run: cyclonedx-py requirements -i backend/requirements.txt -o sbom-python.json
+        run: cyclonedx-py requirements backend/requirements.txt -o sbom-python.json
       - uses: actions/upload-artifact@v4
         with:
           name: sbom-python
