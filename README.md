@@ -118,7 +118,7 @@ An event with score ≥ 70 opens (or joins) an incident.
 
 ## Quick start
 
-Requirements: Python 3.12, Node.js 20+ (or 22+).
+Requirements: Python 3.12, Node.js 22+ (or 20.19+).
 
 ### 1. Backend
 

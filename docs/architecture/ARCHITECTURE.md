@@ -26,7 +26,7 @@ DEFAULT BANK is a defensive banking cybersecurity platform. The architecture is 
 | Persistence | SQLAlchemy 2.x, SQLite (local development), PostgreSQL (production-oriented through `DATABASE_URL`) |
 | Migrations | Alembic |
 | Auth | Stdlib PBKDF2-HMAC-SHA256, HMAC-SHA256 JWT, RFC 6238 TOTP |
-| Frontend | React 18 + TypeScript + Vite, React Router |
+| Frontend | React 19 + TypeScript + Vite 8, React Router |
 | Testing | Pytest, FastAPI TestClient (httpx) |
 | Containers | Docker Compose (PostgreSQL, backend, nginx-served frontend) |
 
