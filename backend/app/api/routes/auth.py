@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,9 +14,15 @@ from app.api.serializers import organization_out, session_out, user_out
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import (
+    CSRF_COOKIE_NAME,
+    SESSION_COOKIE_NAME,
     create_access_token,
+    create_csrf_token,
+    decrypt_totp_secret,
+    encrypt_totp_secret,
     generate_totp_secret,
     hash_password,
+    password_needs_rehash,
     password_policy_errors,
     totp_provisioning_uri,
     verify_password,
@@ -39,6 +45,44 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
+
+
+def _set_session_cookies(response: Response, token: str, jti: str, exp: int) -> None:
+    """Store the session token in an HttpOnly cookie and set the CSRF cookie.
+
+    The session cookie cannot be read by page scripts. The separate CSRF cookie is
+    readable by the console so it can echo the value in the X-CSRF-Token header.
+    """
+    secure = get_settings().environment == "production"
+    max_age = max(0, exp - int(datetime.now(tz=timezone.utc).timestamp()))
+    response.set_cookie(
+        SESSION_COOKIE_NAME,
+        token,
+        max_age=max_age,
+        path="/",
+        httponly=True,
+        secure=secure,
+        samesite="strict",
+    )
+    response.set_cookie(
+        CSRF_COOKIE_NAME,
+        create_csrf_token(jti),
+        max_age=max_age,
+        path="/",
+        httponly=False,
+        secure=secure,
+        samesite="strict",
+    )
+
+
+def _clear_session_cookies(response: Response) -> None:
+    secure = get_settings().environment == "production"
+    response.delete_cookie(
+        SESSION_COOKIE_NAME, path="/", httponly=True, secure=secure, samesite="strict"
+    )
+    response.delete_cookie(
+        CSRF_COOKIE_NAME, path="/", httponly=False, secure=secure, samesite="strict"
+    )
 
 
 def _failed_login(
@@ -92,7 +136,12 @@ class EventInFactory:
 
 
 @router.post("/login")
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     email = payload.email.strip().lower()
     ip = _client_ip(request)
     generic_error = "Invalid email or password."
@@ -134,11 +183,15 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if not verify_password(payload.password, user.hashed_password):
         _failed_login(db, request, user, reason="bad_password")
         raise HTTPException(status_code=401, detail=generic_error)
+    if password_needs_rehash(user.hashed_password):
+        # Upgrade old hashes (for example PBKDF2) to memory-hard scrypt on login.
+        user.hashed_password = hash_password(payload.password)
 
     if user.mfa_enabled:
         if not payload.totp_code:
             raise HTTPException(status_code=401, detail="MFA code required.")
-        matched_counter = verify_totp_counter(user.totp_secret or "", payload.totp_code)
+        totp_secret = decrypt_totp_secret(user.totp_secret or "")
+        matched_counter = verify_totp_counter(totp_secret, payload.totp_code)
         if matched_counter is None:
             _failed_login(db, request, user, reason="bad_mfa_code")
             raise HTTPException(status_code=401, detail="Invalid MFA code.")
@@ -149,6 +202,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
                 detail="MFA code has already been used. Wait for the next code.",
             )
         user.totp_last_counter = matched_counter
+        if user.totp_secret and not user.totp_secret.startswith("enc:v1:"):
+            # Upgrade legacy plaintext MFA secrets to encrypted storage.
+            user.totp_secret = encrypt_totp_secret(totp_secret)
 
     user.failed_attempts = 0
     user.locked_until = None
@@ -166,6 +222,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     )
     db.add(session)
     db.flush()
+    _set_session_cookies(response, token, jti, exp)
     record_audit(
         db,
         actor=user.email,
@@ -315,6 +372,7 @@ def register_organization(
 @router.post("/logout")
 def logout(
     request: Request,
+    response: Response,
     claims: dict = Depends(get_token_claims),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
@@ -331,6 +389,7 @@ def logout(
         resource_id=session.id if session else "",
         ip_address=_client_ip(request),
     )
+    _clear_session_cookies(response)
     db.commit()
     return {"status": "logged_out"}
 
@@ -381,7 +440,8 @@ def mfa_setup(request: Request, user: User = Depends(get_current_user), db: Sess
     if user.mfa_enabled:
         raise HTTPException(status_code=409, detail="MFA is already enabled. Disable it first to enroll again.")
     secret = generate_totp_secret()
-    user.totp_secret = secret
+    # Only the encrypted secret is stored. The plaintext value is shown once.
+    user.totp_secret = encrypt_totp_secret(secret)
     user.totp_last_counter = None
     record_audit(
         db,
@@ -400,14 +460,18 @@ def mfa_setup(request: Request, user: User = Depends(get_current_user), db: Sess
 def mfa_enable(
     payload: MfaEnableRequest,
     request: Request,
+    response: Response,
     claims: dict = Depends(get_token_claims),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     if not user.totp_secret:
         raise HTTPException(status_code=400, detail="Start MFA setup first.")
-    if verify_totp_counter(user.totp_secret, payload.code) is None:
+    totp_secret = decrypt_totp_secret(user.totp_secret)
+    if verify_totp_counter(totp_secret, payload.code) is None:
         raise HTTPException(status_code=400, detail="Invalid MFA code.")
+    if not user.totp_secret.startswith("enc:v1:"):
+        user.totp_secret = encrypt_totp_secret(totp_secret)
     user.mfa_enabled = True
     user.totp_last_counter = None
     record_audit(
@@ -453,6 +517,7 @@ def mfa_enable(
         )
         db.add(upgrade)
         db.flush()
+        _set_session_cookies(response, token, jti, exp)
         record_audit(
             db,
             actor=user.email,

@@ -28,7 +28,12 @@ def serve_portal_app(
     if claims is None:
         raise HTTPException(status_code=404, detail="App not found.")
     app = db.get(OrganizationApp, str(claims.get("sub", "")))
-    if app is None or not app.is_active or not app.bundle_sha256:
+    if (
+        app is None
+        or not app.is_active
+        or not app.bundle_sha256
+        or app.bundle_status != "approved"
+    ):
         raise HTTPException(status_code=404, detail="App not found.")
     organization = db.get(Organization, app.organization_id)
     if organization is None or organization.status != "active":

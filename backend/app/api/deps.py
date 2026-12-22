@@ -3,13 +3,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import decode_access_token
+from app.core.security import (
+    CSRF_HEADER_NAME,
+    SESSION_COOKIE_NAME,
+    decode_access_token,
+    verify_csrf_token,
+)
 from app.core.utils import utcnow
 from app.models import Organization, SessionRecord, User
 
@@ -24,14 +29,40 @@ def unauthorized(detail: str = "Authentication required.") -> HTTPException:
     )
 
 
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
 def get_token_claims(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict:
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    """Read the session from a Bearer header (API clients) or an HttpOnly cookie (browser).
+
+    API clients that send ``Authorization: Bearer`` are not affected by CSRF because
+    browsers do not attach that header automatically. Browser requests use the
+    HttpOnly cookie and must echo the per-session CSRF token on unsafe methods.
+    """
+    from_cookie = False
+    token = ""
+    if request.headers.get("authorization"):
+        if credentials is None or credentials.scheme.lower() != "bearer":
+            raise unauthorized()
+        token = credentials.credentials
+    else:
+        token = request.cookies.get(SESSION_COOKIE_NAME, "")
+        from_cookie = bool(token)
+    if not token:
         raise unauthorized()
-    claims = decode_access_token(credentials.credentials)
+    claims = decode_access_token(token)
     if claims is None:
         raise unauthorized("Token is invalid or expired.")
+    if from_cookie and request.method.upper() not in SAFE_METHODS:
+        header_token = request.headers.get(CSRF_HEADER_NAME, "")
+        if not verify_csrf_token(str(claims.get("jti", "")), header_token):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="CSRF check failed. Reload the page and try again.",
+            )
     return claims
 
 

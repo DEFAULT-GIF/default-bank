@@ -1,4 +1,4 @@
-"""Password hashing, signed tokens and TOTP helpers (standard library only)."""
+"""Password hashing, signed tokens, TOTP and secret encryption helpers."""
 from __future__ import annotations
 
 import base64
@@ -10,31 +10,70 @@ import secrets
 import struct
 import time
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
 from app.core.config import get_settings
+
+SESSION_COOKIE_NAME = "db_session"
+CSRF_COOKIE_NAME = "db_csrf"
+CSRF_HEADER_NAME = "X-CSRF-Token"
+
+# Memory-hard scrypt parameters (roughly 32 MB of memory per hash).
+SCRYPT_N = 32768
+SCRYPT_R = 8
+SCRYPT_P = 1
+SCRYPT_MAXMEM = 128 * 1024 * 1024
+
+
+def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+    return hashlib.scrypt(
+        password.encode("utf-8"), salt=salt, n=n, r=r, p=p, maxmem=SCRYPT_MAXMEM, dklen=32
+    )
+
 
 # ---------------------------------------------------------------- passwords
 
 def hash_password(password: str) -> str:
-    """PBKDF2-HMAC-SHA256 with a random salt."""
-    iterations = get_settings().pbkdf2_iterations
+    """Memory-hard scrypt with a random salt."""
     salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
-    return f"pbkdf2_sha256${iterations}${salt.hex()}${digest.hex()}"
+    digest = _scrypt(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P)
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${digest.hex()}"
 
 
 def verify_password(password: str, encoded: str) -> bool:
     try:
-        scheme, iterations_s, salt_hex, digest_hex = encoded.split("$")
-        if scheme != "pbkdf2_sha256":
-            return False
-        salt = bytes.fromhex(salt_hex)
-        expected = bytes.fromhex(digest_hex)
-        actual = hashlib.pbkdf2_hmac(
-            "sha256", password.encode("utf-8"), salt, int(iterations_s)
-        )
-        return hmac.compare_digest(actual, expected)
-    except (ValueError, TypeError):
+        parts = encoded.split("$")
+        if parts[0] == "scrypt" and len(parts) == 6:
+            _, n_s, r_s, p_s, salt_hex, digest_hex = parts
+            salt = bytes.fromhex(salt_hex)
+            expected = bytes.fromhex(digest_hex)
+            actual = _scrypt(password, salt, int(n_s), int(r_s), int(p_s))
+            return hmac.compare_digest(actual, expected)
+        if parts[0] == "pbkdf2_sha256" and len(parts) == 4:
+            _, iterations_s, salt_hex, digest_hex = parts
+            salt = bytes.fromhex(salt_hex)
+            expected = bytes.fromhex(digest_hex)
+            actual = hashlib.pbkdf2_hmac(
+                "sha256", password.encode("utf-8"), salt, int(iterations_s)
+            )
+            return hmac.compare_digest(actual, expected)
         return False
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def password_needs_rehash(encoded: str) -> bool:
+    """Return True when a stored hash uses an old scheme or weaker parameters."""
+    try:
+        parts = encoded.split("$")
+        if parts[0] != "scrypt" or len(parts) != 6:
+            return True
+        _, n_s, r_s, p_s, _, _ = parts
+        return (int(n_s), int(r_s), int(p_s)) != (SCRYPT_N, SCRYPT_R, SCRYPT_P)
+    except (ValueError, TypeError):
+        return True
 
 
 def password_policy_errors(password: str) -> list[str]:
@@ -121,6 +160,62 @@ def decode_access_token(token: str) -> dict | None:
         return claims
     except (ValueError, KeyError, json.JSONDecodeError):
         return None
+
+
+# ---------------------------------------------------------------- CSRF token
+
+def create_csrf_token(jti: str) -> str:
+    """Derive the CSRF token for one session; it cannot be used with another session."""
+    settings = get_settings()
+    return hmac.new(
+        settings.jwt_secret.encode("utf-8"),
+        f"csrf:{jti}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def verify_csrf_token(jti: str, token: str) -> bool:
+    if not jti or not token:
+        return False
+    return hmac.compare_digest(create_csrf_token(jti), token)
+
+
+# ---------------------------------------------------------------- secret encryption
+
+def _totp_encryption_key() -> bytes:
+    """Derive the MFA secret encryption key from the platform secret."""
+    settings = get_settings()
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=b"defaultbank/totp/v1",
+        info=b"totp-secret-encryption",
+    ).derive(settings.jwt_secret.encode("utf-8"))
+
+
+def encrypt_totp_secret(secret: str) -> str:
+    """Encrypt a TOTP secret with AES-256-GCM before it is written to the database."""
+    nonce = secrets.token_bytes(12)
+    ciphertext = AESGCM(_totp_encryption_key()).encrypt(
+        nonce, secret.encode("ascii"), b"defaultbank-totp-v1"
+    )
+    return "enc:v1:" + base64.urlsafe_b64encode(nonce + ciphertext).decode("ascii")
+
+
+def decrypt_totp_secret(stored: str) -> str:
+    """Decrypt a stored TOTP secret. Legacy plaintext values are read as-is."""
+    if not stored:
+        return ""
+    if not stored.startswith("enc:v1:"):
+        return stored
+    try:
+        raw = base64.urlsafe_b64decode(stored[len("enc:v1:") :].encode("ascii"))
+        nonce, ciphertext = raw[:12], raw[12:]
+        return AESGCM(_totp_encryption_key()).decrypt(
+            nonce, ciphertext, b"defaultbank-totp-v1"
+        ).decode("ascii")
+    except (ValueError, binascii.Error):
+        return ""
 
 
 def create_portal_app_token(app_id: str, minutes: int = 10) -> tuple[str, int]:

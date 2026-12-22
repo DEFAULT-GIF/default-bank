@@ -46,6 +46,18 @@ export function OrganizationPortal() {
 
   const selectedApp = apps.find((item) => item.id === selectedAppId) ?? null;
 
+  const appCanOpen = (app: OrgApp) =>
+    app.is_active && (app.has_bundle ? app.bundle_status === "approved" : Boolean(app.embed_url));
+  const bundleStatusText = (app: OrgApp) => {
+    if (!app.has_bundle) return "";
+    if (app.bundle_status === "approved") return `Approved by ${app.bundle_approved_by}`;
+    if (app.bundle_status === "rejected") return `Rejected: ${app.bundle_review_note || "No note"}`;
+    if (app.bundle_status === "pending") {
+      return `Uploaded by ${app.bundle_uploaded_by}. Waiting for a second admin to approve.`;
+    }
+    return "Not reviewed";
+  };
+
   const loadSummary = useCallback(() => {
     setError("");
     api<OrgMe>("/org/me")
@@ -128,6 +140,17 @@ export function OrganizationPortal() {
   const openApp = async (app: OrgApp) => {
     setAppMessage("");
     setMenuOpen(false);
+    if (app.has_bundle && app.bundle_status !== "approved") {
+      setAppMessage(
+        app.bundle_status === "rejected"
+          ? "This app bundle was rejected. Upload a new bundle for review."
+          : "This app bundle is waiting for a second organization administrator to approve it.",
+      );
+      setSelectedAppId(null);
+      setLaunchUrl("");
+      setTab("apps");
+      return;
+    }
     try {
       const launched = await api<{ mode: string; url: string }>(`/org/apps/${app.id}/launch`, {
         method: "POST",
@@ -200,14 +223,48 @@ export function OrganizationPortal() {
     setAppBusy(true);
     try {
       const updated = await uploadAppBundle(target.id, file);
+      const warnings = Number(updated.bundle_scan_summary?.warning_count ?? 0);
       setAppMessage(
-        `App bundle saved: ${updated.bundle_file_count} files, ${updated.bundle_size_bytes} bytes, checksum ${String(
-          updated.bundle_sha256,
-        ).slice(0, 16)}…`,
+        `App bundle saved as pending review: ${updated.bundle_file_count} files, ${updated.bundle_size_bytes} bytes, ` +
+          `checksum ${String(updated.bundle_sha256).slice(0, 16)}…, scan warnings ${warnings}. ` +
+          "A second organization administrator must approve it before it can open.",
       );
       setTick((value) => value + 1);
     } catch (err: any) {
       setAppMessage(err.message ?? "Could not upload the app bundle.");
+    } finally {
+      setAppBusy(false);
+    }
+  };
+
+  const approveBundle = async (target: OrgApp) => {
+    setAppMessage("");
+    setAppBusy(true);
+    try {
+      await api(`/org/apps/${target.id}/bundle/approve`, { method: "POST" });
+      setAppMessage("App bundle approved and published.");
+      setTick((value) => value + 1);
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not approve the app bundle.");
+    } finally {
+      setAppBusy(false);
+    }
+  };
+
+  const rejectBundle = async (target: OrgApp) => {
+    const note = window.prompt("Why is this bundle rejected? A short note helps the uploader.", "");
+    if (note === null) return;
+    setAppMessage("");
+    setAppBusy(true);
+    try {
+      await api(`/org/apps/${target.id}/bundle/reject`, {
+        method: "POST",
+        body: { note },
+      });
+      setAppMessage("App bundle rejected.");
+      setTick((value) => value + 1);
+    } catch (err: any) {
+      setAppMessage(err.message ?? "Could not reject the app bundle.");
     } finally {
       setAppBusy(false);
     }
@@ -521,7 +578,9 @@ export function OrganizationPortal() {
                   subtitle={selectedApp.description || "This app is hosted by your organization and opens inside this portal."}
                   actions={
                     <>
-                      {selectedApp.has_bundle && isAnalyst && (
+                      {selectedApp.has_bundle &&
+                        selectedApp.bundle_status === "approved" &&
+                        isAnalyst && (
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
@@ -585,6 +644,9 @@ export function OrganizationPortal() {
                                     <>
                                       Hosted bundle · {app.bundle_file_count} files
                                       <div className="mono muted">{app.bundle_sha256.slice(0, 16)}…</div>
+                                      {isAdmin && (
+                                        <div className="small muted">{bundleStatusText(app)}</div>
+                                      )}
                                     </>
                                   ) : app.embed_url ? (
                                     <span className="mono">{app.embed_url}</span>
@@ -594,11 +656,17 @@ export function OrganizationPortal() {
                                 </td>
                                 <td>
                                   <Badge value={app.is_active ? "active" : "disabled"} />
+                                  {app.has_bundle && app.bundle_status && (
+                                    <div style={{ marginTop: 4 }}>
+                                      <Badge value={app.bundle_status} />
+                                    </div>
+                                  )}
                                 </td>
                                 <td>
                                   <button
                                     type="button"
                                     className="btn btn-primary btn-sm"
+                                    disabled={!appCanOpen(app)}
                                     onClick={() => void openApp(app)}
                                   >
                                     Open
@@ -621,8 +689,10 @@ export function OrganizationPortal() {
                       <p className="small muted">
                         ZIP rules: static web files only, index.html at the top level, relative asset paths
                         (for example Vite base &apos;./&apos;), max 5 MB, max 300 files. Server code is not accepted.
-                        Uploaded apps are stored by DEFAULT BANK, served from a signed short-lived link in a
-                        sandboxed frame, and downloaded as a ZIP named after your bank. Downloads are audited.
+                        Every upload is scanned for malware patterns and unsafe code. A second organization
+                        administrator must approve the bundle before it can open or be downloaded. Uploaded apps
+                        are stored by DEFAULT BANK, served from a signed short-lived link in a sandboxed frame,
+                        and downloaded as a ZIP named after your bank. Downloads are audited.
                       </p>
                       <h4>Add an app</h4>
                       <form className="form-grid" onSubmit={createApp}>
@@ -680,6 +750,16 @@ export function OrganizationPortal() {
                                         <>
                                           Uploaded ZIP · {app.bundle_file_count} files
                                           <div className="mono muted">{app.bundle_sha256.slice(0, 16)}…</div>
+                                          <div className="small muted">{bundleStatusText(app)}</div>
+                                          {Boolean(app.bundle_scan_summary?.warning_count) && (
+                                            <div className="small muted">
+                                              Scan warnings: {app.bundle_scan_summary?.warning_count}
+                                              {(app.bundle_scan_summary?.findings ?? [])
+                                                .slice(0, 3)
+                                                .map((finding) => ` · ${finding.rule} (${finding.file})`)
+                                                .join("")}
+                                            </div>
+                                          )}
                                         </>
                                       ) : (
                                         <span className="mono">{app.embed_url || "No source"}</span>
@@ -687,16 +767,44 @@ export function OrganizationPortal() {
                                     </td>
                                     <td>
                                       <Badge value={app.is_active ? "active" : "disabled"} />
+                                      {app.has_bundle && app.bundle_status && (
+                                        <div style={{ marginTop: 4 }}>
+                                          <Badge value={app.bundle_status} />
+                                        </div>
+                                      )}
                                     </td>
                                     <td>
                                       <div className="row gap wrap">
                                         <button
                                           type="button"
                                           className="btn btn-ghost btn-sm"
+                                          disabled={!appCanOpen(app)}
                                           onClick={() => void openApp(app)}
                                         >
                                           Open
                                         </button>
+                                        {app.has_bundle &&
+                                          app.bundle_status === "pending" &&
+                                          app.bundle_uploaded_by !== user?.email && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                className="btn btn-primary btn-sm"
+                                                disabled={appBusy}
+                                                onClick={() => void approveBundle(app)}
+                                              >
+                                                Approve publish
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="btn btn-ghost btn-sm"
+                                                disabled={appBusy}
+                                                onClick={() => void rejectBundle(app)}
+                                              >
+                                                Reject
+                                              </button>
+                                            </>
+                                          )}
                                         <button
                                           type="button"
                                           className="btn btn-ghost btn-sm"
@@ -718,7 +826,9 @@ export function OrganizationPortal() {
                                             }}
                                           />
                                         </label>
-                                        {app.has_bundle && isAnalyst && (
+                                        {app.has_bundle &&
+                                          app.bundle_status === "approved" &&
+                                          isAnalyst && (
                                           <button
                                             type="button"
                                             className="btn btn-ghost btn-sm"

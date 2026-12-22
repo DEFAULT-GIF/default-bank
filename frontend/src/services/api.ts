@@ -1,18 +1,30 @@
 const API_BASE: string =
   (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:8000/api/v1";
 
-const TOKEN_KEY = "defaultbank.token";
-
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+// Remove any token left by older builds. The session now lives in an HttpOnly cookie.
+try {
+  localStorage.removeItem("defaultbank.token");
+} catch {
+  // Browser storage may be blocked; the console works without it.
 }
 
-export function setToken(token: string | null): void {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_KEY);
+function readCookie(name: string): string {
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const item = part.trim();
+    if (item.startsWith(prefix)) {
+      return decodeURIComponent(item.slice(prefix.length));
+    }
   }
+  return "";
+}
+
+function csrfHeaders(method: string): Record<string, string> {
+  if (["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase())) {
+    return {};
+  }
+  const token = readCookie("db_csrf");
+  return token ? { "X-CSRF-Token": token } : {};
 }
 
 export class ApiError extends Error {
@@ -40,16 +52,17 @@ export async function api<T = any>(path: string, options: ApiOptions = {}): Prom
       }
     }
   }
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  const token = getToken();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  const method = options.method ?? "GET";
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...csrfHeaders(method),
+  };
   let response: Response;
   try {
     response = await fetch(url.toString(), {
-      method: options.method ?? "GET",
+      method,
       headers,
+      credentials: "include",
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
   } catch {
@@ -69,25 +82,22 @@ export async function api<T = any>(path: string, options: ApiOptions = {}): Prom
     if (Array.isArray(detail)) {
       detail = detail.map((item: any) => item.msg ?? JSON.stringify(item)).join("; ");
     }
-    if (response.status === 401) {
-      setToken(null);
-    }
     throw new ApiError(response.status, String(detail));
   }
   return data as T;
 }
 
 export async function uploadAppBundle(appId: string, file: File): Promise<any> {
-  const token = getToken();
-  const headers: Record<string, string> = { "Content-Type": "application/zip" };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  const headers: Record<string, string> = {
+    "Content-Type": "application/zip",
+    ...csrfHeaders("POST"),
+  };
   let response: Response;
   try {
     response = await fetch(`${API_BASE}/org/apps/${appId}/bundle`, {
       method: "POST",
       headers,
+      credentials: "include",
       body: file,
     });
   } catch {
@@ -107,9 +117,6 @@ export async function uploadAppBundle(appId: string, file: File): Promise<any> {
     if (Array.isArray(detail)) {
       detail = detail.map((item: any) => item.msg ?? JSON.stringify(item)).join("; ");
     }
-    if (response.status === 401) {
-      setToken(null);
-    }
     throw new ApiError(response.status, String(detail));
   }
   return data;
@@ -122,9 +129,8 @@ export async function downloadFile(path: string, query: Record<string, QueryValu
       url.searchParams.set(key, String(value));
     }
   }
-  const token = getToken();
   const response = await fetch(url.toString(), {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: "include",
   });
   if (!response.ok) {
     throw new ApiError(response.status, `Download failed with status ${response.status}`);

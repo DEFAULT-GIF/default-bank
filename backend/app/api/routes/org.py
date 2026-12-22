@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_org_admin, require_org_analyst, require_org_any
@@ -37,13 +37,21 @@ from app.models import (
     User,
 )
 from app.modules.audit.service import record_audit
-from app.schemas.schemas import EventIn, OrgAppCreate, OrgAppUpdate, OrgUserCreate, OrgUserUpdate
+from app.schemas.schemas import (
+    EventIn,
+    OrgAppCreate,
+    OrgAppReviewRequest,
+    OrgAppUpdate,
+    OrgUserCreate,
+    OrgUserUpdate,
+)
 from app.services.org_app_bundles import (
     BundleError,
     build_release_zip,
     bundle_exists,
     parse_bundle,
     remove_bundle,
+    scan_bundle,
     store_bundle,
 )
 
@@ -425,6 +433,19 @@ def org_apps(
     filters = [OrganizationApp.organization_id == user.organization_id]
     if user.role != "org_admin":
         filters.append(OrganizationApp.is_active.is_(True))
+        # Members only see apps that can open: approved bundles or link-only apps.
+        filters.append(
+            or_(
+                and_(
+                    OrganizationApp.bundle_sha256 != "",
+                    OrganizationApp.bundle_status == "approved",
+                ),
+                and_(
+                    OrganizationApp.bundle_sha256 == "",
+                    OrganizationApp.embed_url != "",
+                ),
+            )
+        )
     rows = db.scalars(
         select(OrganizationApp)
         .where(*filters)
@@ -568,12 +589,27 @@ async def upload_org_app_bundle(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except OSError as exc:
         raise HTTPException(status_code=500, detail="Could not store the app bundle.") from exc
+    scan = scan_bundle(parsed)
+    if scan["blocking_count"]:
+        labels = sorted(
+            {f"{item['rule']} in {item['file']}" for item in scan["findings"] if item["severity"] == "block"}
+        )
+        raise HTTPException(
+            status_code=422,
+            detail="App bundle failed the security scan: " + "; ".join(labels[:10]),
+        )
     previous_sha = target.bundle_sha256
     target.bundle_sha256 = parsed.sha256
     target.bundle_size_bytes = parsed.size_bytes
     target.bundle_file_count = parsed.file_count
     target.bundle_uploaded_by = user.email
     target.bundle_uploaded_at = utcnow()
+    # A new upload is a draft until a different organization admin approves it.
+    target.bundle_status = "pending"
+    target.bundle_approved_by = ""
+    target.bundle_approved_at = None
+    target.bundle_review_note = ""
+    target.bundle_scan_summary = scan
     record_audit(
         db,
         actor=user.email,
@@ -588,6 +624,96 @@ async def upload_org_app_bundle(
             "size_bytes": parsed.size_bytes,
             "file_count": parsed.file_count,
             "previous_sha256": previous_sha,
+            "status": "pending",
+            "scan_status": scan["status"],
+            "scan_warnings": scan["warning_count"],
+        },
+        ip_address=_ip(request),
+    )
+    db.commit()
+    db.refresh(target)
+    return org_app_out(target)
+
+
+@router.post("/apps/{app_id}/bundle/approve")
+def approve_org_app_bundle(
+    app_id: str,
+    request: Request,
+    user: User = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    target = _org_app_or_404(db, user, app_id)
+    if not target.bundle_sha256 or not bundle_exists(target.id):
+        raise HTTPException(status_code=404, detail="App bundle has not been uploaded.")
+    if target.bundle_status != "pending":
+        raise HTTPException(status_code=409, detail="App bundle is not waiting for approval.")
+    if target.bundle_uploaded_by.strip().lower() == user.email.strip().lower():
+        raise HTTPException(
+            status_code=403,
+            detail="A second organization administrator must approve the bundle. You uploaded it.",
+        )
+    target.bundle_status = "approved"
+    target.bundle_approved_by = user.email
+    target.bundle_approved_at = utcnow()
+    target.bundle_review_note = ""
+    scan = target.bundle_scan_summary or {}
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="org.app.bundle_approved",
+        resource_type="organization_app",
+        resource_id=target.id,
+        details={
+            "organization_id": user.organization_id,
+            "app_id": target.id,
+            "sha256": target.bundle_sha256,
+            "uploaded_by": target.bundle_uploaded_by,
+            "scan_warnings": scan.get("warning_count", 0),
+        },
+        ip_address=_ip(request),
+    )
+    db.commit()
+    db.refresh(target)
+    return org_app_out(target)
+
+
+@router.post("/apps/{app_id}/bundle/reject")
+def reject_org_app_bundle(
+    app_id: str,
+    payload: OrgAppReviewRequest,
+    request: Request,
+    user: User = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    target = _org_app_or_404(db, user, app_id)
+    if not target.bundle_sha256:
+        raise HTTPException(status_code=404, detail="App bundle has not been uploaded.")
+    if target.bundle_status != "pending":
+        raise HTTPException(status_code=409, detail="App bundle is not waiting for approval.")
+    if target.bundle_uploaded_by.strip().lower() == user.email.strip().lower():
+        raise HTTPException(
+            status_code=403,
+            detail="A second organization administrator must review the bundle. You uploaded it.",
+        )
+    note = payload.note.strip()
+    target.bundle_status = "rejected"
+    target.bundle_approved_by = ""
+    target.bundle_approved_at = None
+    target.bundle_review_note = note
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="org.app.bundle_rejected",
+        resource_type="organization_app",
+        resource_id=target.id,
+        details={
+            "organization_id": user.organization_id,
+            "app_id": target.id,
+            "sha256": target.bundle_sha256,
+            "uploaded_by": target.bundle_uploaded_by,
+            "note": note,
         },
         ip_address=_ip(request),
     )
@@ -611,6 +737,11 @@ def delete_org_app_bundle(
     target.bundle_file_count = 0
     target.bundle_uploaded_by = ""
     target.bundle_uploaded_at = None
+    target.bundle_status = ""
+    target.bundle_approved_by = ""
+    target.bundle_approved_at = None
+    target.bundle_review_note = ""
+    target.bundle_scan_summary = {}
     record_audit(
         db,
         actor=user.email,
@@ -641,6 +772,16 @@ def launch_org_app(
     if not target.is_active:
         raise HTTPException(status_code=409, detail="App is disabled.")
     if target.bundle_sha256 and bundle_exists(target.id):
+        if target.bundle_status != "approved":
+            if target.bundle_status == "rejected":
+                raise HTTPException(
+                    status_code=409,
+                    detail="App bundle was rejected. Upload a new bundle for review.",
+                )
+            raise HTTPException(
+                status_code=409,
+                detail="App bundle is waiting for a second organization administrator to approve it.",
+            )
         settings = get_settings()
         token, _ = create_portal_app_token(target.id, settings.portal_app_token_minutes)
         base = str(request.base_url).rstrip("/")
@@ -664,6 +805,11 @@ def download_org_app_bundle(
     target = _org_app_or_404(db, user, app_id)
     if not target.bundle_sha256 or not bundle_exists(target.id):
         raise HTTPException(status_code=404, detail="App bundle has not been uploaded.")
+    if target.bundle_status != "approved":
+        raise HTTPException(
+            status_code=409,
+            detail="App bundle must be approved by a second administrator before download.",
+        )
     organization = db.get(Organization, user.organization_id)
     if organization is None:
         raise HTTPException(status_code=404, detail="Organization not found.")

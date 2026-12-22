@@ -140,9 +140,9 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Device-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Device-ID", "X-CSRF-Token"],
     )
 
     api = APIRouter(prefix="/api/v1")

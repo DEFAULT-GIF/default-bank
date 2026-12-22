@@ -131,6 +131,8 @@ Victim-facing immediate steps are in `docs/security/INCIDENT_PLAYBOOK.md`.
 | 423 on login | Lockout after failed attempts; wait `LOGIN_LOCKOUT_MINUTES` or admin resets `locked_until` in DB |
 | 429 responses | Rate limit hit; tune `RATE_LIMIT_PER_MINUTE` / `AUTH_RATE_LIMIT_PER_MINUTE`, check `RATE_LIMIT_STORE`, or wait |
 | 403 "MFA enrolment is required" | The role requires MFA (`MFA_REQUIRED_ROLES`) and the account has not enrolled yet; complete MFA setup or log in again with the code |
+| 403 "CSRF check failed" | Browser cookie requests to state-changing routes need the `X-CSRF-Token` header from the `db_csrf` cookie; reload the console and sign in again. API clients can use `Authorization: Bearer` |
+| Uploaded app stays "pending" | A bundle only opens after a different organization administrator approves it; ask a second org admin to select **Approve publish** |
 | Backup says failed on PostgreSQL | Expected: automatic backup supports SQLite only |
 | Integrity check says file not found | Path must be relative to the watch root and exist |
 | Alembic "Can't locate revision" | Run from `backend/` where `alembic.ini` lives; check `migrations/versions` |
@@ -196,16 +198,28 @@ scripts/supply_chain_check.sh         # pip-audit + npm audit reports
   (production default includes them).
 - **Bank apps**: an `org_admin` opens **Bank apps → Manage apps** in the organization portal
   and adds an app name and a public HTTPS address, or uploads the whole static app as a ZIP
-  (max 5 MB, max 300 files, `index.html` at the top level, static web files only). Members
-  open the app inside the portal in a sandboxed frame from a short-lived signed launch link.
-  The sandbox does not give the app access to the console session. Only active apps are seen
-  by `org_analyst` and `org_viewer`; admins can disable or remove apps. Admins and analysts
-  can download a bank-branded ZIP (`<organization-slug>-<app-slug>.zip`) with a checksum
-  manifest. Use a separate domain and a reverse proxy/WAF in production.
+  (max 5 MB, max 300 files, `index.html` at the top level, static web files only). The ZIP is
+  scanned without execution: high-risk findings (malware signature, crypto-mining name,
+  `eval`/`new Function`, external or script form action) reject the upload. Other risky
+  patterns are stored as warnings for review. Every upload or replacement starts as
+  **pending**; a second `org_admin` (not the uploader) must select **Approve publish** or
+  **Reject**. Only approved bundles launch, download or appear to non-admin members.
+  Members open the app inside the portal in a sandboxed frame from a short-lived signed
+  launch link. The sandbox does not give the app access to the console session. Admins can
+  disable or remove apps. Admins and analysts can download a bank-branded ZIP
+  (`<organization-slug>-<app-slug>.zip`) with a checksum manifest only after approval. The
+  scan is a pattern check, not antivirus; reviewers must still inspect the app. Use a separate
+  domain and a reverse proxy/WAF in production.
 - **Bank app storage**: uploaded files go to `APP_BUNDLE_DIR` (default `backend/portal_app_data`;
   Compose uses a private volume at `/data/portal-apps`). Back up this directory with the
   database. Deleting an app or its bundle removes the stored files.
+- **Browser sessions**: the console keeps the session token in an HttpOnly, SameSite=Strict
+  cookie (Secure when `DB_ENV=production`). Page scripts cannot read it. The console reads the
+  `db_csrf` cookie and sends `X-CSRF-Token` on state-changing requests. API clients can still
+  use `Authorization: Bearer`. Deploy the console and API on the same site; a cross-site split
+  needs a reviewed cookie and CSRF design. Rotating `JWT_SECRET` makes existing TOTP
+  enrolments unreadable because MFA secrets are encrypted with a derived key.
 - **Audit actions**: `auth.register`, `organization.applied`, `organization.updated`,
   `org.event.ingested`, `org.user.created`, `org.user.updated`, `org.app.created`,
-  `org.app.updated`, `org.app.deleted`, `org.app.bundle_uploaded`, `org.app.bundle_deleted`,
-  `org.app.downloaded`.
+  `org.app.updated`, `org.app.deleted`, `org.app.bundle_uploaded`, `org.app.bundle_approved`,
+  `org.app.bundle_rejected`, `org.app.bundle_deleted`, `org.app.downloaded`.

@@ -58,4 +58,9 @@ def test_alembic_upgrade_head_creates_schema(tmp_path, monkeypatch):
         "bundle_file_count",
         "bundle_uploaded_by",
         "bundle_uploaded_at",
+        "bundle_status",
+        "bundle_approved_by",
+        "bundle_approved_at",
+        "bundle_review_note",
+        "bundle_scan_summary",
     } <= app_columns

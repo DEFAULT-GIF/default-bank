@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, getToken, setToken } from "../services/api";
+import { api } from "../services/api";
 import type { ApiUser } from "../types";
 
 interface LoginResponse {
@@ -32,18 +32,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [mfaEnrollmentRequired, setMfaEnrollmentRequired] = useState(false);
 
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
+    // The browser sends the HttpOnly session cookie automatically.
     api<ApiUser>("/auth/me")
       .then((me) => {
         setUser(me);
         setMfaEnrollmentRequired(Boolean(me.mfa_enrollment_required));
       })
       .catch(() => {
-        setToken(null);
         setUser(null);
         setMfaEnrollmentRequired(false);
       })
@@ -55,11 +50,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (totpCode) {
       body.totp_code = totpCode;
     }
+    // The server sets the HttpOnly session cookie and the CSRF cookie.
     const response = await api<LoginResponse>("/auth/login", {
       method: "POST",
       body,
     });
-    setToken(response.access_token);
     setUser(response.user);
     setMfaEnrollmentRequired(Boolean(response.mfa_enrollment_required));
   }, []);
@@ -69,8 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
       body: { code },
     });
-    if (response.access_token) {
-      setToken(response.access_token);
+    if (response.mfa_enabled) {
       setUser(response.user);
       setMfaEnrollmentRequired(false);
     }
@@ -80,9 +74,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await api("/auth/logout", { method: "POST" });
     } catch {
-      // The local session is cleared even if the server call fails.
+      // The local view is cleared even if the server call fails.
     }
-    setToken(null);
     setUser(null);
     setMfaEnrollmentRequired(false);
   }, []);

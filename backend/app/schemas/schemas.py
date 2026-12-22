@@ -222,6 +222,10 @@ class OrgAppUpdate(BaseModel):
         return self
 
 
+class OrgAppReviewRequest(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
 class UserCreate(BaseModel):
     email: str = Field(min_length=3, max_length=255)
     full_name: str = Field(default="", max_length=255)
@@ -402,6 +406,7 @@ __all__ = [
     "MfaDisableRequest",
     "MfaEnableRequest",
     "OrgAppCreate",
+    "OrgAppReviewRequest",
     "OrgAppUpdate",
     "OrganizationApplyRequest",
     "OrganizationUpdate",

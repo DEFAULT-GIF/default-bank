@@ -25,7 +25,7 @@ DEFAULT BANK is a defensive banking cybersecurity platform. The architecture is 
 | API | FastAPI, Pydantic v2 |
 | Persistence | SQLAlchemy 2.x, SQLite (local development), PostgreSQL (production-oriented through `DATABASE_URL`) |
 | Migrations | Alembic |
-| Auth | Stdlib PBKDF2-HMAC-SHA256, HMAC-SHA256 JWT, RFC 6238 TOTP |
+| Auth | Stdlib scrypt password hashing (PBKDF2 legacy upgrade), AES-256-GCM encrypted MFA secrets, HMAC-SHA256 JWT, RFC 6238 TOTP, HttpOnly cookie sessions with CSRF token |
 | Frontend | React 19 + TypeScript + Vite 8, React Router |
 | Testing | Pytest, FastAPI TestClient (httpx) |
 | Containers | Docker Compose (PostgreSQL, backend, nginx-served frontend) |
@@ -35,13 +35,13 @@ DEFAULT BANK is a defensive banking cybersecurity platform. The architecture is 
 ```
 +----------------------------- Browser ------------------------------+
 |  React + TypeScript Security Operations Console (15 sections)     |
-|  Ring: Bearer token in Authorization header; role-aware UI        |
+|  Ring: HttpOnly session cookie + X-CSRF-Token (API: Bearer); UI   |
 +-------------------------------+-----------------------------------+
                                 | HTTPS (TLS terminates at proxy)
 +-------------------------------v-----------------------------------+
 |                        FastAPI application                         |
 |  middlewares: CORS -> security headers -> rate limit              |
-|  deps: Bearer token -> session check -> RBAC require_roles()      |
+|  deps: cookie/Bearer -> session+CSRF check -> RBAC require_roles()|
 |                                                                    |
 |  Routes  /api/v1/auth /users /events /dashboard /phishing         |
 |          /identity /transactions /integrity /intelligence /risk   |
@@ -141,7 +141,7 @@ There is no duplicated rule logic: URL and message analysis exist once in
 
 | Table | Purpose |
 |-------|---------|
-| `users` | Account, role, password hash, MFA secret, lockout state, token version |
+| `users` | Account, role, scrypt password hash, encrypted MFA secret, lockout state, token version |
 | `sessions` | JWT session records (`jti`), expiry, revocation |
 | `security_events` | Normalised events |
 | `risk_assessments` | Score, level, confidence, factors, analyst feedback |

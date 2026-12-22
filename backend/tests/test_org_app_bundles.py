@@ -63,6 +63,7 @@ def test_app_bundle_upload_launch_download_and_audit(client, admin_headers):
     _, beta_admin = _make_org(client, admin_headers, "Beta Bank", "beta")
     alpha_viewer = _add_staff(client, alpha_admin, "viewer@alpha.test", "org_viewer")
     alpha_analyst = _add_staff(client, alpha_admin, "analyst@alpha.test", "org_analyst")
+    alpha_admin2 = _add_staff(client, alpha_admin, "admin2@alpha.test", "org_admin")
 
     created = client.post(
         "/api/v1/org/apps", headers=alpha_admin, json={"name": "Mobile App"}
@@ -117,6 +118,32 @@ def test_app_bundle_upload_launch_download_and_audit(client, admin_headers):
     assert data["bundle_uploaded_by"] == "admin@alpha.test"
     assert data["bundle_uploaded_at"]
     assert data["embed_url"] == ""
+    assert data["bundle_status"] == "pending"
+    assert data["bundle_approved_by"] == ""
+    assert data["bundle_scan_summary"]["status"] == "passed"
+
+    # Pending bundles cannot launch, download or appear to members until a second admin approves.
+    assert client.post(launch_url, headers=alpha_viewer).status_code == 409
+    assert client.get(download_url, headers=alpha_analyst).status_code == 409
+    assert client.get("/api/v1/org/apps", headers=alpha_viewer).json()["total"] == 0
+    assert client.get("/api/v1/org/apps", headers=alpha_analyst).json()["total"] == 0
+    assert client.get("/api/v1/org/apps", headers=alpha_admin).json()["total"] == 1
+
+    approve_url = f"{bundle_url}/approve"
+    reject_url = f"{bundle_url}/reject"
+    assert client.post(approve_url, headers=alpha_admin).status_code == 403
+    assert client.post(reject_url, headers=alpha_admin, json={"note": "self"}).status_code == 403
+    assert client.post(approve_url, headers=alpha_analyst).status_code == 403
+    assert client.post(approve_url, headers=alpha_viewer).status_code == 403
+    assert client.post(approve_url, headers=beta_admin).status_code == 404
+    approved = client.post(approve_url, headers=alpha_admin2)
+    assert approved.status_code == 200, approved.text
+    approved_body = approved.json()
+    assert approved_body["bundle_status"] == "approved"
+    assert approved_body["bundle_approved_by"] == "admin2@alpha.test"
+    assert approved_body["bundle_approved_at"]
+    assert client.post(approve_url, headers=alpha_admin2).status_code == 409
+    assert client.get("/api/v1/org/apps", headers=alpha_viewer).json()["total"] == 1
 
     assert client.post(launch_url, headers=beta_admin).status_code == 404
     launched = client.post(launch_url, headers=alpha_viewer)
@@ -179,7 +206,17 @@ def test_app_bundle_upload_launch_download_and_audit(client, admin_headers):
     assert replaced.status_code == 200, replaced.text
     assert replaced.json()["bundle_file_count"] == 2
     assert replaced.json()["bundle_sha256"] != data["bundle_sha256"]
+    assert replaced.json()["bundle_status"] == "pending"
+    assert replaced.json()["bundle_approved_by"] == ""
+    # The old launch link stops working until the replacement is approved again.
+    assert client.get(static_path).status_code == 404
     assert client.get(f"/api/v1/portal-apps/{token}/style.css").status_code == 404
+    assert client.post(launch_url, headers=alpha_admin).status_code == 409
+    assert client.get(download_url, headers=alpha_analyst).status_code == 409
+    assert client.get("/api/v1/org/apps", headers=alpha_viewer).json()["total"] == 0
+    reapproved = client.post(approve_url, headers=alpha_admin2)
+    assert reapproved.status_code == 200, reapproved.text
+    assert reapproved.json()["bundle_status"] == "approved"
     assert b"Version 2" in client.get(static_path).content
 
     # Disabled apps cannot launch or be fetched from the static route.
@@ -203,6 +240,8 @@ def test_app_bundle_upload_launch_download_and_audit(client, admin_headers):
     assert removed.status_code == 200, removed.text
     assert removed.json()["has_bundle"] is False
     assert removed.json()["bundle_sha256"] == ""
+    assert removed.json()["bundle_status"] == ""
+    assert removed.json()["bundle_approved_by"] == ""
     assert client.get(static_path).status_code == 404
     assert client.get(download_url, headers=alpha_admin).status_code == 404
 
@@ -216,6 +255,7 @@ def test_app_bundle_upload_launch_download_and_audit(client, admin_headers):
     actions = {item["action"] for item in audit}
     assert {
         "org.app.bundle_uploaded",
+        "org.app.bundle_approved",
         "org.app.downloaded",
         "org.app.bundle_deleted",
     } <= actions

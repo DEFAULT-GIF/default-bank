@@ -39,6 +39,19 @@ export interface OrgApp {
   bundle_file_count: number;
   bundle_uploaded_by: string;
   bundle_uploaded_at?: string | null;
+  bundle_status: "" | "pending" | "approved" | "rejected";
+  bundle_approved_by: string;
+  bundle_approved_at?: string | null;
+  bundle_review_note: string;
+  bundle_scan_summary?: {
+    scanner?: string;
+    status?: string;
+    scanned_files?: number;
+    blocking_count?: number;
+    warning_count?: number;
+    finding_count?: number;
+    findings?: Array<{ rule: string; severity: string; file: string; detail: string }>;
+  };
   created_by: string;
   created_at?: string | null;
   updated_at?: string | null;

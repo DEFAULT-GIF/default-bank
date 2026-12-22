@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-21 (after bank app hosting, bundle security and security hardening)
+Last updated: 2026-12-22 (after cookie sessions, scrypt, encrypted MFA secrets, bundle scanning and two-person approval, and React 19 / Vite 8 upgrade)
 
 ## Completed components
 
@@ -22,6 +22,9 @@ Last updated: 2026-12-21 (after bank app hosting, bundle security and security h
 | Bank/office workspaces | Complete | Organization application, admin approval/suspension, isolated organization portal with `org_admin`, `org_analyst`, `org_viewer` |
 | Bank apps in organization portal | Complete | `OrganizationApp` model and `/org/apps` routes; org admins add up to 20 apps with an HTTPS link and/or upload the whole static app ZIP; members open apps in a sandboxed frame; URL rules block non-HTTPS, credentials, IP addresses, local/internal hosts, non-standard ports and links to this platform; audited `org.app.*`; migration `d5b8f0e2c3a4`; UI not viewed in a browser |
 | Bank app bundles, signed hosting and branded download | Complete | `POST/DELETE /org/apps/{id}/bundle`, `POST /org/apps/{id}/launch`, `GET /org/apps/{id}/download`, `/api/v1/portal-apps/{signed-token}/...`; safe ZIP parsing (static files only, `index.html`, caps, no traversal/symlinks/hidden/server code), disk storage under `APP_BUNDLE_DIR`, sandbox CSP without same-origin, `frame-ancestors` from `CORS_ORIGINS`, 10-minute signed launch links, ZIP download named `<organization-slug>-<app-slug>.zip` with checksum manifest, audits; migration `d6c9a1f3e4b5` |
+| Cookie sessions, CSRF protection, scrypt and encrypted MFA secrets | Complete | Login sets HttpOnly SameSite=Strict `db_session` and readable `db_csrf`; unsafe cookie requests need `X-CSRF-Token`; Bearer API clients unchanged; scrypt password hashing with PBKDF2 upgrade at login; TOTP secrets AES-256-GCM encrypted at rest; migration `f7a1b3c5d6e8`; tests and browser checks at 390px and 1280px |
+| Bank app static security scan and two-person publish approval | Complete | `scan_bundle` blocks malware signatures, crypto-mining names, `eval`/`new Function`, external/script form actions; stores review warnings; uploads start `pending`; a different `org_admin` must approve or reject; only approved bundles launch, download, appear to members or serve; audited; UI Approve/Reject controls |
+| Frontend dependency upgrade | Complete | React 19.3.1, Vite 8.4.5, plugin-react 6.3.1, types 19.x; `npm audit` 0 vulnerabilities; GitHub Dependabot 0 open alerts; build passes |
 | Request-abuse protection | Complete | Per-IP sliding windows, stricter registration limit, 64 KiB body cap (`MAX_REQUEST_BYTES`), optional shared database store, account lockout |
 | Shared rate-limit store option | Complete | `RATE_LIMIT_STORE=database` stores windows in `rate_limit_hits`; memory fallback when the store is unavailable |
 | Outbound SIEM export (CEF and JSON Lines) | Complete | `GET /api/v1/export/events` admin/auditor only, audited, opt-in UDP syslog forwarding |
@@ -52,9 +55,10 @@ Last updated: 2026-12-21 (after bank app hosting, bundle security and security h
   `scripts/supply_chain_check.sh` require `pip-audit`, which is not installed in the project
   environment, so the Python audit was not run and no Python audit results are claimed; the
   INTEGRITY module reports "not run" until a report exists. The CI `audit` job is non-blocking.
-  `npm audit --omit=dev` **was** run locally: it first reported 2 advisories in
-  `react-router-dom` 6.x, so the dependency was upgraded to `react-router-dom` 7.18.8 (major
-  version), the frontend build passed, and the rerun reported 0 vulnerabilities.
+  `npm audit` (all dependencies) now reports 0 vulnerabilities after React 19.3.1, Vite 8.4.5
+  and plugin-react 6.3.1; GitHub Dependabot shows 0 open alerts at every severity. The backend
+  now also requires `cryptography` (installed locally as 50.0.2), which CI installs from
+  `requirements.txt`.
 - **GitHub Actions run**: verified. Run 50750243445 on commit `3277e00` completed with all four
   jobs successful: `backend`, `frontend`, `postgres` and `audit`. The latest features commit is
   pushed after this update; check the newest run on GitHub for its result.
@@ -72,9 +76,9 @@ Last updated: 2026-12-21 (after bank app hosting, bundle security and security h
 
 ## Test results
 
-Command: `cd backend && python -m pytest` (2026-12-21)
+Command: `cd backend && python -m pytest` (2026-12-22)
 
-- **59 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
+- **64 passed, 1 skipped, 0 failed** (the skipped test is `test_platform_postgres.py`, which needs
   `TEST_POSTGRES_URL`; two environment deprecation warnings from the HTTP test client and Alembic).
 - Coverage areas: auth, MFA lifecycle, lockout, session revocation, RBAC, password policy,
   mandatory MFA policy (restricted enrolment session, session upgrade, MFA disable block),
@@ -90,10 +94,13 @@ Command: `cd backend && python -m pytest` (2026-12-21)
   attack-pattern replay and gap comparison, TOTP replay blocking, production startup secret
   checks, chunked request rejection, organization bank apps (CRUD, roles, tenant isolation,
   URL safety, limit and audits), and uploaded app bundles (safe ZIP rules, size limits, signed
-  launch tokens, sandbox CSP, path fallback, branded download, checksum manifest, audits).
+  launch tokens, sandbox CSP, path fallback, branded download, checksum manifest, audits),
+  bundle security scan blocking malware/unsafe code, two-person approve/reject review,
+  HttpOnly cookie login and CSRF rejection, Bearer compatibility, scrypt hashing and legacy
+  PBKDF2 upgrade, encrypted TOTP secrets at rest and legacy plaintext upgrade.
 - Frontend: `npm run build` (`tsc --noEmit && vite build`) succeeded.
 - Alembic: `upgrade head` applied to a fresh SQLite database (`e8cd85ea5813` → `7c2f9b1d4a10`
-  → `9b4d2e6f8a11` → `c4a7e9d1b2f3` → `d5b8f0e2c3a4` → `d6c9a1f3e4b5`).
+  → `9b4d2e6f8a11` → `c4a7e9d1b2f3` → `d5b8f0e2c3a4` → `d6c9a1f3e4b5` → `f7a1b3c5d6e8`).
 - CI on GitHub Actions: run 50747777529 on commit `1d66dae` passed all jobs (`backend`,
   `frontend`, `postgres`, `audit`). The `postgres` job applied the migration and passed the
   round-trip test against a PostgreSQL 16 service container.
@@ -131,7 +138,9 @@ correlation event (incident).
   default) for a shared store. The database delete-count-insert sequence is not fully atomic, so
   a small overshoot is possible under simultaneous requests; use a gateway or Redis when strict
   limits are required.
-- Access token is stored in `localStorage` in the console; an XSS bug would expose it.
+- The console session is an HttpOnly, SameSite=Strict cookie and the CSRF token is a readable per-session cookie. XSS can still act inside an open page. Console and API must be on the same site; cross-site deployment needs `SameSite=None; Secure` and a reviewed CSRF design.
+- Uploaded app scanning is static pattern matching, not a full antivirus engine or detonation sandbox. It can miss new obfuscation and can flag legitimate code. Two-person approval and manual review remain necessary.
+- TOTP secrets are encrypted with a key derived from `JWT_SECRET`; rotating `JWT_SECRET` makes existing MFA enrolments unreadable until users enrol again.
 - Audit hash chain is per database; concurrent high-volume writers could contend on the last
   hash row (single-process SQLite development is fine).
 - Detection windows use the event timestamp, which is correct for replay but allows a sender to

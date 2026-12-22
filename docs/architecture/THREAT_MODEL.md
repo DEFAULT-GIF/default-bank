@@ -39,7 +39,7 @@ directory; telemetry source ↔ ingestion API; human approver ↔ executed actio
 | Threat | Mitigation |
 |--------|------------|
 | Credential stuffing / brute force | Lockout after 5 failures for 15 minutes, auth rate limit (20/min per IP default), failed-login events and ID-001 burst detection |
-| Stolen password without MFA | Optional TOTP MFA; admins can require enrolment operationally |
+| Stolen password without MFA | Optional TOTP MFA; admins can require enrolment operationally; scrypt hashing makes stolen password hashes expensive to crack |
 | Forged or replayed token | HMAC-SHA256 signature, expiry, `jti` session lookup, per-user token version, revocation |
 | Forged telemetry events | Authentication and role check on ingestion, strict schema validation, synthetic/real labelling; integrity of sources is an operational control |
 
@@ -52,6 +52,7 @@ directory; telemetry source ↔ ingestion API; human approver ↔ executed actio
 | Modifying watched files | SHA-256 baseline comparison, IN-002 mismatch events |
 | Path traversal through the integrity API | Resolve path and enforce `is_relative_to(watch_root)`; tested |
 | Altering backups | Checksum recorded and re-checked during restore test |
+| Publishing a malicious or tampered bank app | Static pattern scan blocks malware signatures, crypto-mining code, dynamic code execution and external/script form actions; every upload starts pending and a different organization administrator must approve it; sandbox CSP has no same-origin and no external connections; release manifest stores SHA-256 |
 
 ### 3.3 Repudiation
 
@@ -64,9 +65,11 @@ directory; telemetry source ↔ ingestion API; human approver ↔ executed actio
 
 | Threat | Mitigation |
 |--------|------------|
-| Secrets in frontend bundle or logs | Secrets are environment-only; frontend receives only a bearer token and profile |
+| Secrets in frontend bundle or logs | Secrets are environment-only; the frontend receives only the user profile. The session token is in an HttpOnly cookie that page scripts cannot read. |
+| Database dump or backup leak | Password hashes use memory-hard scrypt; TOTP secrets are encrypted at rest with AES-256-GCM using a key derived from `JWT_SECRET`; database files and backups still need access controls and encrypted storage. |
 | Real customer data exposure | Demo has no real customer/financial data; entities are synthetic IDs; report text is user-provided and kept in the metadata JSON |
-| XSS stealing tokens from local storage | CSP on console HTML; React escapes output; residual risk acknowledged — production should move tokens to secure cookies/BFF |
+| XSS stealing the session token | CSP on console HTML; React escapes output; the session token is in an HttpOnly, SameSite=Strict cookie (nothing in `localStorage`); unsafe cookie requests need a per-session `X-CSRF-Token` header. Residual risk: XSS can still act inside the open page. |
+| Cross-site request forgery | Session cookie is SameSite=Strict; state-changing cookie requests require the per-session CSRF header; CORS allows only configured origins with credentials; API clients using `Authorization: Bearer` are not cookie-authenticated. |
 | Over-broad queries / IDOR | Every non-public route requires a valid session; object lookups scope by user or role (own sessions vs admin) |
 | Backup exposure | Backup directory configurable; file permissions are an operational control |
 

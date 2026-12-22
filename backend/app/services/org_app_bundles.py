@@ -186,6 +186,127 @@ def parse_bundle(
     )
 
 
+SCAN_BLOCK = "block"
+SCAN_WARN = "warn"
+SCANNER_VERSION = "static-pattern-v1"
+MAX_FINDINGS = 40
+
+_SCAN_RULES = (
+    (
+        "malware-signature",
+        SCAN_BLOCK,
+        re.compile(r"eicar-standard-antivirus-test-file", re.IGNORECASE),
+        "Known antivirus test malware signature found.",
+    ),
+    (
+        "crypto-mining",
+        SCAN_BLOCK,
+        re.compile(r"\b(?:xmrig|coinhive|cryptonight|webminepool|cryptoloot)\b", re.IGNORECASE),
+        "Known crypto-mining code or service name found.",
+    ),
+    (
+        "dynamic-code-execution",
+        SCAN_BLOCK,
+        re.compile(r"\beval\s*\(|new\s+Function\s*\(|\bFunction\s*\(\s*['\"`]"),
+        "Dynamic code execution can hide malicious code.",
+    ),
+    (
+        "external-form-action",
+        SCAN_BLOCK,
+        re.compile(
+            r"(?is)<form\b[^>]*\baction\s*=\s*[\"']?\s*(?:https?:)?//|\baction\s*=\s*[\"']?\s*javascript:"
+        ),
+        "A form sends data to an external address or uses a script URL.",
+    ),
+    (
+        "browser-storage",
+        SCAN_WARN,
+        re.compile(r"document\.cookie|\blocalStorage\b|\bsessionStorage\b|\bindexedDB\b", re.IGNORECASE),
+        "The app reads or writes browser storage. The sandbox blocks access; review the code.",
+    ),
+    (
+        "frame-escape-attempt",
+        SCAN_WARN,
+        re.compile(r"\bwindow\.(?:top|parent|opener)\b|\b(?:top|parent|opener)\.location\b", re.IGNORECASE),
+        "The app tries to reach the parent window. The sandbox blocks this; review intent.",
+    ),
+    (
+        "network-api",
+        SCAN_WARN,
+        re.compile(r"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b"),
+        "The app uses a network API. The sandbox CSP limits connections to its own files.",
+    ),
+    (
+        "credential-input",
+        SCAN_WARN,
+        re.compile(r"type\s*=\s*[\"']?password\b|autocomplete\s*=\s*[\"']?cc-", re.IGNORECASE),
+        "The app shows a password or card input. Confirm this is expected for your bank.",
+    ),
+    (
+        "external-resource",
+        SCAN_WARN,
+        re.compile(r"(?:src|href)\s*=\s*[\"']\s*https?://|url\(\s*[\"']?\s*https?://", re.IGNORECASE),
+        "The app references an external address. The sandbox CSP blocks external loads.",
+    ),
+    (
+        "embedded-frame",
+        SCAN_WARN,
+        re.compile(r"<(?:iframe|object|embed)\b", re.IGNORECASE),
+        "The app embeds another frame or object.",
+    ),
+    (
+        "obfuscated-payload",
+        SCAN_WARN,
+        re.compile(r"[A-Za-z0-9+/]{200,}={0,2}|(?:\\x[0-9a-fA-F]{2}){16,}"),
+        "Large encoded or escaped block found. Review the app source before publishing.",
+    ),
+)
+
+
+def scan_bundle(parsed: ParsedBundle) -> dict[str, Any]:
+    """Run static pattern checks on bundle text files without executing any code.
+
+    High-risk rules block the upload. Warnings are stored with the bundle so the
+    second administrator can review them before publishing. This is a pattern
+    scanner, not a full antivirus engine.
+    """
+    findings: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    scanned_files = 0
+    blocking = 0
+    warnings = 0
+    for name, data in sorted(parsed.files.items()):
+        extension = PurePosixPath(name.lower()).suffix
+        if extension not in TEXT_EXTENSIONS:
+            continue
+        scanned_files += 1
+        text = data.decode("utf-8", errors="ignore")
+        for rule, severity, pattern, detail in _SCAN_RULES:
+            if (rule, name) in seen or pattern.search(text) is None:
+                continue
+            seen.add((rule, name))
+            if severity == SCAN_BLOCK:
+                blocking += 1
+            else:
+                warnings += 1
+            if len(findings) < MAX_FINDINGS:
+                findings.append(
+                    {"rule": rule, "severity": severity, "file": name, "detail": detail}
+                )
+    status = "blocked" if blocking else ("warnings" if warnings else "passed")
+    return {
+        "scanner": SCANNER_VERSION,
+        "status": status,
+        "scanned_files": scanned_files,
+        "blocking_count": blocking,
+        "warning_count": warnings,
+        "finding_count": blocking + warnings,
+        "findings": findings,
+        "truncated": (blocking + warnings) > len(findings),
+        "note": "Static pattern scan only. No app code is executed; this is not a full antivirus engine.",
+    }
+
+
 def bundle_root() -> Path:
     return Path(get_settings().app_bundle_dir)
 
