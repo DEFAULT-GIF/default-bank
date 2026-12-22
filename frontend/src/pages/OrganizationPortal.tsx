@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Badge, Card, Empty, ErrorBox, EventTable, Spinner, StatCard, formatTime } from "../components/ui";
+import { Badge, Card, Empty, ErrorBox, EventTable, Icon, Spinner, StatCard, formatTime } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { api, downloadFile, uploadAppBundle } from "../services/api";
 import type { ApiUser, Incident, OrgApp, Organization, SecurityEvent } from "../types";
@@ -393,6 +393,23 @@ export function OrganizationPortal() {
 
           {summary && tab === "overview" && (
             <>
+              <div className="hero-card">
+                <div className="hero-eyebrow">Organization workspace</div>
+                <div className="hero-title">
+                  Hello, {user?.full_name || user?.email?.split("@")[0] || "there"}
+                </div>
+                <div className="hero-value">{summary.stats.total_events.toLocaleString()}</div>
+                <div className="hero-caption muted small">
+                  events monitored · {summary.stats.open_incidents} open incident
+                  {summary.stats.open_incidents === 1 ? "" : "s"}
+                </div>
+                <div className="hero-row">
+                  <span className="hero-chip accent">{summary.organization.status}</span>
+                  <span className="hero-chip">{summary.stats.users} team members</span>
+                  <span className="hero-chip">{summary.stats.flagged_events} flagged</span>
+                </div>
+              </div>
+
               <div className="grid grid-4">
                 <StatCard label="Organization status" value={<Badge value={summary.organization.status} />} />
                 <StatCard label="Events" value={summary.stats.total_events} hint={`${summary.stats.flagged_events} flagged at 50+`} />
@@ -870,6 +887,40 @@ export function OrganizationPortal() {
           )}
         </main>
       </div>
+
+      <nav className="bottom-nav" aria-label="Portal navigation">
+        <button
+          type="button"
+          className={`bottom-nav-item ${tab === "overview" ? "active" : ""}`}
+          onClick={() => {
+            setTab("overview");
+            setMenuOpen(false);
+          }}
+        >
+          <span className="bottom-nav-icon"><Icon name="home" /></span>
+          <span>Overview</span>
+        </button>
+        <button
+          type="button"
+          className={`bottom-nav-item ${tab === "apps" ? "active" : ""}`}
+          onClick={showAppList}
+        >
+          <span className="bottom-nav-icon"><Icon name="apps" /></span>
+          <span>Bank apps</span>
+        </button>
+        <button
+          type="button"
+          className={`bottom-nav-item ${menuOpen ? "active" : ""}`}
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          <span className="bottom-nav-icon"><Icon name="shield" /></span>
+          <span>Workspace</span>
+        </button>
+        <button type="button" className="bottom-nav-item" onClick={() => void logout()}>
+          <span className="bottom-nav-icon"><Icon name="menu" /></span>
+          <span>Log out</span>
+        </button>
+      </nav>
     </div>
   );
 }

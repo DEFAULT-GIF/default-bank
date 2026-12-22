@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
-import { Badge } from "./ui";
+import { Badge, Icon } from "./ui";
 
 const NAV_GROUPS: Array<{ label: string; items: Array<{ to: string; label: string }> }> = [
   {
@@ -43,6 +43,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="shell">
+      {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} />}
       <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">DB</div>
@@ -94,6 +95,50 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </header>
         <main className="content">{children}</main>
       </div>
+
+      <nav className="bottom-nav" aria-label="Quick navigation">
+        <NavLink
+          to="/"
+          end
+          className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}
+          onClick={() => setMenuOpen(false)}
+        >
+          <span className="bottom-nav-icon"><Icon name="home" /></span>
+          <span>Home</span>
+        </NavLink>
+        <NavLink
+          to="/events"
+          className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}
+          onClick={() => setMenuOpen(false)}
+        >
+          <span className="bottom-nav-icon"><Icon name="events" /></span>
+          <span>Events</span>
+        </NavLink>
+        <NavLink
+          to="/risk"
+          className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}
+          onClick={() => setMenuOpen(false)}
+        >
+          <span className="bottom-nav-icon"><Icon name="risk" /></span>
+          <span>Risk</span>
+        </NavLink>
+        <NavLink
+          to="/incidents"
+          className={({ isActive }) => `bottom-nav-item ${isActive ? "active" : ""}`}
+          onClick={() => setMenuOpen(false)}
+        >
+          <span className="bottom-nav-icon"><Icon name="incidents" /></span>
+          <span>Incidents</span>
+        </NavLink>
+        <button
+          type="button"
+          className={`bottom-nav-item ${menuOpen ? "active" : ""}`}
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          <span className="bottom-nav-icon"><Icon name="menu" /></span>
+          <span>Menu</span>
+        </button>
+      </nav>
     </div>
   );
 }

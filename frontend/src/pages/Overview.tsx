@@ -13,10 +13,12 @@ import {
   Spinner,
   StatCard,
 } from "../components/ui";
+import { useAuth } from "../hooks/useAuth";
 import { api } from "../services/api";
 import type { SecurityEvent } from "../types";
 
 export function Overview() {
+  const { user } = useAuth();
   const [data, setData] = useState<any | null>(null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -55,6 +57,22 @@ export function Overview() {
 
       {data && (
         <>
+          <div className="hero-card">
+            <div className="hero-eyebrow">Security operations console</div>
+            <div className="hero-title">
+              Hello, {user?.full_name || user?.email?.split("@")[0] || "analyst"}
+            </div>
+            <div className="hero-value">{data.total_events.toLocaleString()}</div>
+            <div className="hero-caption muted small">
+              events monitored across 12 defensive modules
+            </div>
+            <div className="hero-row">
+              <span className="hero-chip accent">{data.open_incidents} open incidents</span>
+              <span className="hero-chip">{data.flagged_events} flagged</span>
+              <span className="hero-chip">{data.real_events} real events</span>
+            </div>
+          </div>
+
           <div className="grid grid-5">
             <StatCard label="Total events" value={data.total_events.toLocaleString()} hint={`${data.events_last_24h} in the last 24h`} />
             <StatCard label="Flagged events" value={data.flagged_events.toLocaleString()} hint="Risk score of 50 or higher" tone="high" />

@@ -15,6 +15,73 @@ export function formatNumber(value?: number | null): string {
   return value.toLocaleString();
 }
 
+export type IconName = "home" | "events" | "risk" | "incidents" | "apps" | "menu" | "shield";
+
+export function Icon({ name }: { name: IconName }) {
+  const common = {
+    width: 20,
+    height: 20,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (name === "home") {
+    return (
+      <svg {...common}>
+        <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
+      </svg>
+    );
+  }
+  if (name === "events") {
+    return (
+      <svg {...common}>
+        <path d="M4 6h16M4 12h16M4 18h10" />
+      </svg>
+    );
+  }
+  if (name === "risk") {
+    return (
+      <svg {...common}>
+        <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+      </svg>
+    );
+  }
+  if (name === "incidents") {
+    return (
+      <svg {...common}>
+        <path d="M12 3 2.8 19a1 1 0 0 0 .9 1.5h16.6a1 1 0 0 0 .9-1.5z" />
+        <path d="M12 9v5M12 17.2v.1" />
+      </svg>
+    );
+  }
+  if (name === "apps") {
+    return (
+      <svg {...common}>
+        <rect x="3" y="3" width="7" height="7" rx="2" />
+        <rect x="14" y="3" width="7" height="7" rx="2" />
+        <rect x="3" y="14" width="7" height="7" rx="2" />
+        <rect x="14" y="14" width="7" height="7" rx="2" />
+      </svg>
+    );
+  }
+  if (name === "shield") {
+    return (
+      <svg {...common}>
+        <path d="M12 3 4.5 6v6c0 4.4 3 7.6 7.5 9 4.5-1.4 7.5-4.6 7.5-9V6z" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </svg>
+  );
+}
+
 export function Card({
   title,
   subtitle,
