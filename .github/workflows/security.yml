@@ -90,16 +90,14 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
+      - name: Install Trivy
+        run: |
+          TRIVY_VERSION=0.58.2
+          curl -sSfL "https://raw.githubusercontent.com/aquasecurity/trivy/v${TRIVY_VERSION}/contrib/install.sh" | sh -s -- -b /usr/local/bin "v${TRIVY_VERSION}"
+          trivy --version
       - name: Scan filesystem for high and critical vulnerabilities (blocking)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          format: sarif
-          output: trivy-results.sarif
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+        run: |
+          trivy fs --scanners vuln --format sarif --output trivy-results.sarif --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
       - name: Upload Trivy SARIF
         if: always()
         uses: github/codeql-action/upload-sarif@v3
