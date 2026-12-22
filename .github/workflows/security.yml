@@ -92,14 +92,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Trivy
         run: |
-          TRIVY_VERSION=0.58.2
-          curl -sSfL "https://raw.githubusercontent.com/aquasecurity/trivy/v${TRIVY_VERSION}/contrib/install.sh" | sh -s -- -b /usr/local/bin "v${TRIVY_VERSION}"
-          trivy --version
+          TRIVY_VERSION=0.69.3
+          curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" | tar -xz trivy
+          ./trivy --version
       - name: Scan filesystem for high and critical vulnerabilities (blocking)
         run: |
-          trivy fs --scanners vuln --format sarif --output trivy-results.sarif --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
+          ./trivy fs --scanners vuln --format sarif --output trivy-results.sarif --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
       - name: Upload Trivy SARIF
-        if: always()
+        if: always() && hashFiles('trivy-results.sarif') != ''
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: trivy-results.sarif

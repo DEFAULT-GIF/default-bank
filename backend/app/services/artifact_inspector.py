@@ -270,8 +270,8 @@ def inspect_artifact(
     )
     return {
         "sha256": hashlib.sha256(raw).hexdigest(),
-        "sha1": hashlib.sha1(raw).hexdigest(),
-        "md5": hashlib.md5(raw).hexdigest(),
+        "sha1": hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
+        "md5": hashlib.md5(raw, usedforsecurity=False).hexdigest(),
         "size_bytes": len(raw),
         "filename": safe_name or None,
         "file_type": file_type,
