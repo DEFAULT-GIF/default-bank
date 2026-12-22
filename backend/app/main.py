@@ -75,6 +75,11 @@ def create_app() -> FastAPI:
     async def rate_limit_middleware(request: Request, call_next):
         path = request.url.path
         if path.startswith("/api/"):
+            if request.method in ("TRACE", "TRACK"):
+                return JSONResponse(
+                    status_code=405,
+                    content={"detail": "Method not allowed."},
+                )
             if request.method not in ("GET", "HEAD", "OPTIONS"):
                 if request.headers.get("transfer-encoding"):
                     return JSONResponse(
@@ -123,7 +128,13 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        response.headers["Permissions-Policy"] = (
+            "geolocation=(), microphone=(), camera=(), usb=(), payment=(), "
+            "magnetometer=(), gyroscope=(), accelerometer=()"
+        )
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        if "server" in response.headers:
+            del response.headers["server"]
         if request.url.path.startswith("/api/v1/portal-apps/"):
             # Uploaded static apps run in an opaque sandbox. The frame parent
             # allow-list comes from CORS_ORIGINS. No same-origin access is given.
