@@ -72,6 +72,7 @@ Every module feeds one unified event pipeline and one risk engine.
 - **Abuse protection**: in addition to the shared rate limiter and account lockout, sign-up endpoints have a stricter per-IP limit (`REGISTER_RATE_LIMIT_PER_MINUTE`, default 5/min), request bodies are capped (`MAX_REQUEST_BYTES`, default 65536), chunked request bodies are rejected, and registration can be closed with `REGISTRATION_ENABLED=0`.
 - **Sign-in hardening**: passwords use memory-hard scrypt and old PBKDF2 hashes upgrade on the next login; TOTP codes are single-use (a reused code is rejected); TOTP secrets are encrypted at rest with AES-256-GCM. The browser console uses an HttpOnly, SameSite=Strict session cookie (not readable by page scripts) plus a per-session CSRF header on state-changing requests; `localStorage` holds no token. With `DB_ENV=production`, startup is refused when `JWT_SECRET` is weak/default or `SEED_ADMIN_PASSWORD` is still the default.
 - **Defensive reverse engineering**: the **Artifact inspector** reads suspicious text, messages, scripts and small files offline without executing them or using the network; only hashes and indicators are stored. **Administration → Attack-pattern replay** replays synthetic scenarios mapped to known attacker techniques and reports any expected detection rule that did not fire. See [docs/security/DEFENSIVE_REVERSE_ENGINEERING.md](docs/security/DEFENSIVE_REVERSE_ENGINEERING.md).
+- **Security program controls**: production startup now refuses SQLite, weak secrets, missing admin MFA policy and non-HTTPS app origins. Admin security routes cover access review (`GET /api/v1/admin/security/access-review`), an emergency session kill switch (`POST /api/v1/admin/security/emergency/revoke-sessions`), new-device login alerts and honeytoken/canary trips. `APPS_PUBLIC_ORIGIN` supports a separate cookieless app host. CI adds CodeQL, Gitleaks, Bandit, blocking dependency audits, SBOMs and Trivy. See [docs/security/SECURITY_PROGRAM.md](docs/security/SECURITY_PROGRAM.md), [docs/operations/EDGE_PROTECTION.md](docs/operations/EDGE_PROTECTION.md), [docs/operations/BACKUP_RESTORE_DRILL.md](docs/operations/BACKUP_RESTORE_DRILL.md), [docs/operations/RELEASE_AND_SUPPLY_CHAIN.md](docs/operations/RELEASE_AND_SUPPLY_CHAIN.md) and [docs/security/DATABASE_ISOLATION.md](docs/security/DATABASE_ISOLATION.md). Passkeys, external WAF/DDoS, KMS, SIEM, pen test, bug bounty and training still need outside providers or people.
 
 ## Architecture
 
@@ -221,7 +222,7 @@ weighting, feedback metrics, correlation, incident workflow and four-eyes approv
 verification and tamper detection, integrity baselines and path-traversal protection, backup
 and restore tests, phishing analysis, simulation scenarios and Alembic migrations.
 
-Current status on the development machine (2026-12-22): **66 tests passed, 1 skipped** (the skipped
+Current status on the development machine (2026-12-22): **71 tests passed, 1 skipped** (the skipped
 PostgreSQL test needs `TEST_POSTGRES_URL`; see
 [docs/operations/CI_AND_DEPLOYMENT.md](docs/operations/CI_AND_DEPLOYMENT.md)).
 

@@ -1,6 +1,7 @@
 """Authentication routes: login, logout, MFA (TOTP), sessions."""
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Any
@@ -30,7 +31,7 @@ from app.core.security import (
 )
 from app.core.utils import iso_z, utcnow
 from app.events.pipeline import ingest_event
-from app.models import Organization, SessionRecord, User
+from app.models import AuditLog, Organization, SessionRecord, User
 from app.modules.audit.service import record_audit
 from app.schemas.schemas import (
     LoginRequest,
@@ -145,6 +146,19 @@ def login(
     email = payload.email.strip().lower()
     ip = _client_ip(request)
     generic_error = "Invalid email or password."
+    settings = get_settings()
+    if settings.honeytoken_emails and email in settings.honeytoken_emails:
+        record_audit(
+            db,
+            actor=email[:128],
+            action="security.honeytoken.tripped",
+            resource_type="honeytoken",
+            resource_id="login",
+            details={"kind": "login", "ip": ip},
+            ip_address=ip,
+        )
+        db.commit()
+        raise HTTPException(status_code=401, detail=generic_error)
     user = db.scalars(select(User).where(User.email == email)).first()
     if user is None:
         record_audit(
@@ -209,7 +223,22 @@ def login(
     user.failed_attempts = 0
     user.locked_until = None
     user.last_login_at = now
-    settings = get_settings()
+    user_agent = (request.headers.get("user-agent") or "")[:255]
+    ua_hash = hashlib.sha256(user_agent.encode("utf-8")).hexdigest()[:16]
+    previous_logins = db.scalars(
+        select(AuditLog)
+        .where(AuditLog.action == "auth.login_success", AuditLog.actor == user.email)
+        .order_by(AuditLog.id.desc())
+        .limit(50)
+    ).all()
+    new_device = False
+    if previous_logins:
+        seen = {
+            (str((entry.details or {}).get("ip", "")), str((entry.details or {}).get("ua_hash", "")))
+            for entry in previous_logins
+        }
+        legacy_ip_match = any(prev_ip == ip and not prev_ua for prev_ip, prev_ua in seen)
+        new_device = (ip, ua_hash) not in seen and not legacy_ip_match
     mfa_required = user.role in settings.mfa_required_roles
     scope = "mfa_setup" if (mfa_required and not user.mfa_enabled) else "full"
     token, jti, exp = create_access_token(user.id, user.role, user.token_version, scope=scope)
@@ -217,7 +246,7 @@ def login(
         user_id=user.id,
         jti=jti,
         ip_address=ip,
-        user_agent=(request.headers.get("user-agent") or "")[:255],
+        user_agent=user_agent,
         expires_at=datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None),
     )
     db.add(session)
@@ -230,10 +259,37 @@ def login(
         action="auth.login_success",
         resource_type="session",
         resource_id=session.id,
-        details={"ip": ip, "scope": scope},
+        details={"ip": ip, "scope": scope, "ua_hash": ua_hash, "new_device": new_device},
         ip_address=ip,
     )
     from app.schemas.schemas import EventIn
+
+    if new_device:
+        record_audit(
+            db,
+            actor=user.email,
+            actor_role=user.role,
+            action="auth.login_new_device",
+            resource_type="session",
+            resource_id=session.id,
+            details={"ip": ip, "ua_hash": ua_hash},
+            ip_address=ip,
+        )
+        ingest_event(
+            db,
+            EventIn(
+                source_module="identity",
+                category="login_success",
+                severity="high",
+                entity_id=f"user:{user.id}",
+                title="Login from a new device or network",
+                description="A successful login came from an IP address and browser that this account has not used in recent logins.",
+                metadata={"email": user.email, "ip": ip, "ua_hash": ua_hash, "new_device": True},
+                is_synthetic=False,
+            ),
+            actor="auth-service",
+            allow_correlation=False,
+        )
 
     device_id = request.headers.get("x-device-id")
     ingest_event(
@@ -248,7 +304,7 @@ def login(
                 "email": user.email,
                 "ip": ip,
                 "device_id": device_id,
-                "new_device": False if device_id else None,
+                "new_device": new_device if not device_id else (False if device_id else new_device),
             },
             is_synthetic=False,
         ),
@@ -262,6 +318,7 @@ def login(
         "mfa_enabled": user.mfa_enabled,
         "mfa_required": mfa_required,
         "mfa_enrollment_required": scope != "full",
+        "new_device": new_device,
     }
 
 

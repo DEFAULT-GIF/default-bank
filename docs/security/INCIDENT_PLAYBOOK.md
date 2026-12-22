@@ -121,3 +121,52 @@ approach protective work:
 
 DEFAULT BANK deliberately contains **no offensive capability**. Retaliating against attackers
 is illegal in most jurisdictions, risks wrong targets, and destroys evidence.
+
+---
+
+## Part 3 — Platform incident response and kill switch
+
+### Roles (fill names and out-of-band contacts before go-live)
+
+| Role | Responsibility | Name | Phone / backup channel |
+|------|----------------|------|------------------------|
+| Incident lead | Declares severity, coordinates, owns communications | | |
+| Security engineer | Investigates logs, runs containment, preserves evidence | | |
+| Platform admin | Uses admin console for suspension/kill switch | | |
+| Legal / compliance | Notification duties, regulator contact | | |
+| Communications | Customer and staff messages | | |
+
+### First 15 minutes
+
+1. Keep calm and record times in UTC. Do not delete logs, sessions or audit rows.
+2. If account or session compromise is likely: sign in as a platform admin and call
+   `POST /api/v1/admin/security/emergency/revoke-sessions` with a short reason (all users, or
+   `organization_id` for one bank). All sessions end and tokens become invalid.
+3. For a bad bank app: an org admin disables or removes the app. Suspending the organization
+   (`PATCH /api/v1/organizations/{id}` with `status: suspended`) disables its users and
+   revokes sessions.
+4. Rotate `JWT_SECRET` only with a plan: rotating it makes existing TOTP enrolments
+   unreadable and ends all sessions. Tell users to re-enrol MFA. Rotate DB/provider keys too.
+5. Snapshots: run a database backup and export audit JSON/CSV before changing data. Store
+   them in a separate incident bucket.
+6. Check `GET /api/v1/audit/verify`. A broken chain is a critical finding; preserve the DB
+   host and follow the backup recovery plan.
+7. Review `security.honeytoken.tripped`, `auth.login_new_device`,
+   `security.emergency.revoke_all` and admin actions in the audit log and SIEM.
+
+### Recovery checklist
+
+- Root cause identified and fixed; affected credentials rotated; sessions revoked.
+- Audit chain valid; evidence exported and retained.
+- Users notified as required by policy and law; regulator reporting checked with legal.
+- Post-incident review within 5 business days; actions tracked with owners and dates.
+- Update detection rules, runbooks and this playbook.
+
+### Tabletop exercise (every 6 months)
+
+Pick one scenario: stolen admin session, malicious uploaded app, database leak, leaked
+`JWT_SECRET`, or lost backup. Walk through detection, kill switch, evidence, communication
+and recovery with the people who hold the roles. Record gaps and owners. Tabletop exercises
+are not security theater; they show which phone numbers are wrong and who can actually log in
+when the normal console is down.
+

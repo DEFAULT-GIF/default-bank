@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-22 (after cookie sessions, scrypt, encrypted MFA secrets, bundle scanning and two-person approval, and React 19 / Vite 8 upgrade)
+Last updated: 2026-12-22 (after demo apps and security program controls: access review, kill switch, new-device alerts, honeytokens, separate app origin, CI security workflow and runbooks)
 
 ## Completed components
 
@@ -25,6 +25,9 @@ Last updated: 2026-12-22 (after cookie sessions, scrypt, encrypted MFA secrets, 
 | Cookie sessions, CSRF protection, scrypt and encrypted MFA secrets | Complete | Login sets HttpOnly SameSite=Strict `db_session` and readable `db_csrf`; unsafe cookie requests need `X-CSRF-Token`; Bearer API clients unchanged; scrypt password hashing with PBKDF2 upgrade at login; TOTP secrets AES-256-GCM encrypted at rest; migration `f7a1b3c5d6e8`; tests and browser checks at 390px and 1280px |
 | Bank app static security scan and two-person publish approval | Complete | `scan_bundle` blocks malware signatures, crypto-mining names, `eval`/`new Function`, external/script form actions; stores review warnings; uploads start `pending`; a different `org_admin` must approve or reject; only approved bundles launch, download, appear to members or serve; audited; UI Approve/Reject controls |
 | Built-in demo banking apps | Complete | Three static demo apps (`mobile-banking`, `transfer-desk`, `spending-insights`) in `app/services/demo_apps.py`; import builds a ZIP in memory and reuses validation, security scan, storage, pending status and two-admin approval; `is_demo` flag via migration `a1b2c3d4e5f6`; labelled Demo · No real money; audited; tests and browser checks at 390px and 1280px |
+| Security program controls | Complete in repo; external items pending | Production refuses non-PostgreSQL DB, missing `admin`/`org_admin` MFA policy and non-HTTPS `APPS_PUBLIC_ORIGIN`; `GET /admin/security/access-review`; `POST /admin/security/emergency/revoke-sessions` kill switch; `auth.login_new_device` alerts with user-agent hash; `HONEYTOKEN_EMAILS` login trips and `/_canary/*` decoy routes write `security.honeytoken.tripped`; COOP/CORP headers; `APPS_PUBLIC_ORIGIN` launch links; tests in `test_security_program.py`. Passkeys, external WAF, KMS, SIEM, pen test, bug bounty, training and drills still need outside action (see `docs/security/SECURITY_PROGRAM.md`) |
+| CI security workflow and supply chain | Written, not run on GitHub yet | `.github/workflows/security.yml` adds CodeQL, Gitleaks, blocking `pip-audit`, Bandit, blocking `npm audit --omit=dev`, SBOMs and Trivy; `ci.yml` audit job is now blocking; policy in `docs/operations/RELEASE_AND_SUPPLY_CHAIN.md` |
+| Restore drill script and runbooks | Complete | `scripts/restore_drill.py` passed locally on `backend/default_bank.db` (integrity ok, 3 users, 45 audit logs, 4 apps); plus `docs/operations/BACKUP_RESTORE_DRILL.md`, `EDGE_PROTECTION.md`, `docs/security/DATABASE_ISOLATION.md`, `SECURITY_PROGRAM.md`; nginx edge and PostgreSQL RLS files are templates only |
 | Frontend dependency upgrade | Complete | React 19.3.1, Vite 8.4.5, plugin-react 6.3.1, types 19.x; `npm audit` 0 vulnerabilities; GitHub Dependabot 0 open alerts; build passes |
 | Request-abuse protection | Complete | Per-IP sliding windows, stricter registration limit, 64 KiB body cap (`MAX_REQUEST_BYTES`), optional shared database store, account lockout |
 | Shared rate-limit store option | Complete | `RATE_LIMIT_STORE=database` stores windows in `rate_limit_hits`; memory fallback when the store is unavailable |
@@ -55,14 +58,20 @@ Last updated: 2026-12-22 (after cookie sessions, scrypt, encrypted MFA secrets, 
 - **Dependency vulnerability audit**: `scripts/dependency_audit.sh` and
   `scripts/supply_chain_check.sh` require `pip-audit`, which is not installed in the project
   environment, so the Python audit was not run and no Python audit results are claimed; the
-  INTEGRITY module reports "not run" until a report exists. The CI `audit` job is non-blocking.
+  INTEGRITY module reports "not run" until a report exists. The CI `audit` job is now blocking.
   `npm audit` (all dependencies) now reports 0 vulnerabilities after React 19.3.1, Vite 8.4.5
   and plugin-react 6.3.1; GitHub Dependabot shows 0 open alerts at every severity. The backend
   now also requires `cryptography` (installed locally as 50.0.2), which CI installs from
   `requirements.txt`.
-- **GitHub Actions run**: verified. Run 50750243445 on commit `3277e00` completed with all four
-  jobs successful: `backend`, `frontend`, `postgres` and `audit`. The latest features commit is
-  pushed after this update; check the newest run on GitHub for its result.
+- **GitHub Actions run**: run 50750243445 on commit `3277e00` passed all four original jobs.
+  The latest demo-app commits and the new security program changes (including
+  `.github/workflows/security.yml` and the blocking audit job) were pushed after this update;
+  check the newest runs on GitHub. The new security workflow has not been run yet.
+- **External security actions still open**: passkeys/WebAuthn, independent penetration test,
+  bug bounty program, commercial WAF/DDoS and separate app DNS/TLS, KMS/vault, off-site SIEM
+  ingestion and WORM audit storage, real PostgreSQL restore drill, branch protection
+  settings, release signing, staff training, phishing drills and incident tabletops. See
+  `docs/security/SECURITY_PROGRAM.md`.
 - **Real `pg_dump` backup**: the script error paths and output files were tested with a stub
   `pg_dump`; a real PostgreSQL dump/restore was not run.
 - **Latency, throughput and availability benchmarks**: not measured, so not reported.

@@ -55,6 +55,8 @@ class Settings:
     app_bundle_max_bytes: int
     app_bundle_max_uncompressed_bytes: int
     portal_app_token_minutes: int
+    apps_public_origin: str
+    honeytoken_emails: list[str]
 
 
 @lru_cache(maxsize=1)
@@ -115,6 +117,8 @@ def get_settings() -> Settings:
             os.environ.get("APP_BUNDLE_MAX_UNCOMPRESSED_BYTES", str(20 * 1024 * 1024))
         ),
         portal_app_token_minutes=int(os.environ.get("PORTAL_APP_TOKEN_MINUTES", "10")),
+        apps_public_origin=os.environ.get("APPS_PUBLIC_ORIGIN", "").strip().rstrip("/"),
+        honeytoken_emails=[item.lower() for item in _csv(os.environ.get("HONEYTOKEN_EMAILS", ""))],
     )
 
 
@@ -130,4 +134,11 @@ def security_configuration_errors(settings: Settings) -> list[str]:
         )
     if settings.seed_admin_password == DEFAULT_SEED_ADMIN_PASSWORD or len(settings.seed_admin_password) < 12:
         errors.append("SEED_ADMIN_PASSWORD must be changed from the default in production.")
+    if not settings.database_url.startswith(("postgresql", "postgres")):
+        errors.append("DATABASE_URL must be PostgreSQL in production for tenant isolation.")
+    if not {"admin", "org_admin"} <= set(settings.mfa_required_roles):
+        errors.append("MFA_REQUIRED_ROLES must include admin and org_admin in production.")
+    origin = settings.apps_public_origin
+    if origin and (not origin.startswith("https://") or len(origin) <= len("https://")):
+        errors.append("APPS_PUBLIC_ORIGIN must be a valid https:// origin in production.")
     return errors

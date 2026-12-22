@@ -26,6 +26,7 @@ from app.api.routes import (
     portal_apps,
     recovery,
     risk,
+    security_admin,
     simulation,
     transaction,
     users,
@@ -129,10 +130,14 @@ def create_app() -> FastAPI:
             origin = f"{request.url.scheme}://{request.url.netloc}"
             response.headers["Content-Security-Policy"] = portal_app_csp(settings, origin)
             response.headers["Cache-Control"] = "private, no-store"
+            response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
         else:
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
             response.headers["Cache-Control"] = "no-store"
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+            response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+            response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
         if settings.environment == "production":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
@@ -166,6 +171,8 @@ def create_app() -> FastAPI:
         organizations.router,
         org.router,
         portal_apps.router,
+        security_admin.router,
+        security_admin.canary_router,
     ):
         api.include_router(router)
     app.include_router(api)

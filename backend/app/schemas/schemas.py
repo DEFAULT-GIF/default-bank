@@ -340,6 +340,11 @@ class IndicatorCreate(BaseModel):
     tags: list[str] = Field(default_factory=list)
 
 
+class EmergencyRevokeRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+    organization_id: str | None = Field(default=None, max_length=36)
+
+
 class BackupCreate(BaseModel):
     label: str = Field(min_length=1, max_length=128)
     notes: str = Field(default="", max_length=1000)
@@ -395,6 +400,7 @@ __all__ = [
     "BackupCreate",
     "DeviceCreate",
     "DrTestCreate",
+    "EmergencyRevokeRequest",
     "EventIn",
     "EventStatusUpdate",
     "FeedbackIn",

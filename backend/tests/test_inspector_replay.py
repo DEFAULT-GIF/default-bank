@@ -253,7 +253,14 @@ def test_production_startup_rejects_weak_secrets(app_env, monkeypatch):
 
     monkeypatch.setenv("JWT_SECRET", "x" * 48)
     get_settings.cache_clear()
-    # app_env uses a non-default seed password; a strong JWT secret is enough to start.
+    with pytest.raises(RuntimeError, match="MFA_REQUIRED_ROLES"):
+        create_app()
+
+    # Production also requires PostgreSQL and PostgreSQL cannot be reached here;
+    # create_app only validates settings, so a PostgreSQL URL string is enough.
+    monkeypatch.setenv("MFA_REQUIRED_ROLES", "admin,org_admin")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:pass@localhost:5432/db")
+    get_settings.cache_clear()
     application = create_app()
     assert application.title == "DEFAULT BANK API"
 

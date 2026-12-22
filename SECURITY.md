@@ -19,33 +19,55 @@ Do not include real customer data, credentials or stolen data in a report.
 This repository is a defensive research demonstration. The following are security
 properties of the platform:
 
-- Passwords: PBKDF2-HMAC-SHA256 with per-user salt. Default 600,000 iterations.
+- Passwords: memory-hard scrypt with per-user salt; legacy PBKDF2 hashes still verify and
+  upgrade to scrypt on the next login.
 - Tokens: HMAC-SHA256 signed access tokens with expiry, session records, revocation and
-  per-user token versioning.
-- MFA: TOTP (RFC 6238) implementation in `backend/app/core/security.py`.
-- RBAC: `admin`, `analyst`, `auditor`, `viewer`, enforced by FastAPI dependencies.
+  per-user token versioning. Browser sessions use HttpOnly, SameSite=Strict cookies plus a
+  per-session CSRF header on state-changing requests; no token in `localStorage`.
+- MFA: TOTP (RFC 6238) with single-use codes; secrets encrypted at rest with AES-256-GCM.
+  Privileged roles must enrol MFA in production.
+- RBAC: `admin`, `analyst`, `auditor`, `viewer`, plus organization roles, enforced by
+  FastAPI dependencies.
 - Audit: SHA-256 hash chain over audit entries with verification endpoint.
+- Monitoring: new-device login alerts, admin access-review endpoint, emergency session
+  revocation (kill switch), honeytoken logins and canary routes.
 - Validation: Pydantic input schemas, metadata size limit, entity ID allow-list.
-- Rate limiting: in-memory sliding window; stricter limits on `/api/v1/auth/*`.
+- Rate limiting: sliding window; stricter limits on `/api/v1/auth/*`; shared database store
+  option for multiple instances.
 - Headers: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
-  `Content-Security-Policy`, `Permissions-Policy`, `Cache-Control`, HSTS in production mode.
+  `Content-Security-Policy`, `Permissions-Policy`, `Cache-Control`, COOP/CORP,
+  `X-Permitted-Cross-Domain-Policies`, HSTS in production mode.
 - Secrets: environment variables only. No secret values are sent to the frontend.
+- Program: see `docs/security/SECURITY_PROGRAM.md` for the 13-point hardening plan, external
+  actions still pending (passkeys, pen test, bug bounty, WAF, KMS, SIEM, training), and
+  `docs/security/SECURITY_CONTROLS.md` for control-to-test mapping.
 
 ## Security limitations
 
-- Not independently audited or certified.
-- Single-process rate limiter and session checks; use shared storage behind multiple instances.
-- Access tokens are stored in browser local storage (XSS exposure). A production deployment
-  should use hardened cookie handling or a backend-for-frontend token pattern.
-- Automatic backups only support SQLite development databases.
+- Not independently audited, penetration-tested or certified yet. A penetration test and bug
+  bounty must be arranged before real use.
+- Single-process session checks; use the shared database rate-limit store behind multiple
+  instances.
+- Passkeys/WebAuthn are not built yet; TOTP MFA is the current strong factor.
+- Automatic backups only support SQLite development databases; PostgreSQL uses
+  `scripts/pg_backup.sh` and needs a tested off-site restore routine.
+- Row-level security and edge WAF/DDoS settings are templates only, not active deployments.
 - Consequential response actions are simulated and never call external systems.
 - No connection to SWIFT, core banking, card networks, payment switches or real customer data.
 
 ## Deployment hardening checklist
 
-- [ ] Set strong, unique `JWT_SECRET`.
+- [ ] Set strong, unique `JWT_SECRET` in a vault/secrets manager; never commit it.
 - [ ] Change `SEED_ADMIN_PASSWORD` before first start; never keep the default.
-- [ ] Use PostgreSQL (`DATABASE_URL`) and run `alembic upgrade head`.
+- [ ] Use PostgreSQL (`DATABASE_URL`) and run `alembic upgrade head`; production startup
+      refuses SQLite.
+- [ ] Keep `admin` and `org_admin` in `MFA_REQUIRED_ROLES`; production startup refuses
+      without them.
+- [ ] Set `APPS_PUBLIC_ORIGIN` to a separate HTTPS app host and route it in the reverse proxy.
+- [ ] Run `scripts/restore_drill.py` and a PostgreSQL restore drill; keep immutable off-site
+      backups.
+- [ ] Configure SIEM alerts for `security.honeytoken.tripped`, `auth.login_new_device`,
+      `security.emergency.revoke_all` and failed MFA bursts.
 - [ ] Terminate TLS at a trusted reverse proxy; set `DB_ENV=production` to enable HSTS.
 - [ ] Restrict `CORS_ORIGINS` to the exact console origin.
 - [ ] Restrict network access to the API and database.

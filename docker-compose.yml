@@ -36,6 +36,8 @@ services:
       PORTAL_APP_TOKEN_MINUTES: ${PORTAL_APP_TOKEN_MINUTES:-10}
       SYSLOG_HOST: ${SYSLOG_HOST:-}
       SYSLOG_PORT: ${SYSLOG_PORT:-514}
+      APPS_PUBLIC_ORIGIN: ${APPS_PUBLIC_ORIGIN:-}
+      HONEYTOKEN_EMAILS: ${HONEYTOKEN_EMAILS:-}
     depends_on:
       db:
         condition: service_healthy

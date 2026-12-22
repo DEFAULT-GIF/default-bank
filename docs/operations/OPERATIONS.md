@@ -177,7 +177,41 @@ scripts/supply_chain_check.sh         # pip-audit + npm audit reports
 - Setup, local equivalents and the "not verified here" list are in
   `docs/operations/CI_AND_DEPLOYMENT.md`.
 
-## 15. Accounts, sign-up and bank/office organizations
+## 15. Security program operations
+
+- **Production startup checks:** with `DB_ENV=production` the app refuses weak/default
+  secrets, SQLite, `MFA_REQUIRED_ROLES` without `admin` and `org_admin`, and a non-HTTPS
+  `APPS_PUBLIC_ORIGIN`. See `docs/security/SECURITY_PROGRAM.md` for the full 13-point plan
+  and what still needs people or external providers.
+- **Access review:** `GET /api/v1/admin/security/access-review` (admin) lists accounts, roles,
+  MFA state, live sessions and risk flags. Run it monthly and remove stale accounts.
+- **Emergency kill switch:** `POST /api/v1/admin/security/emergency/revoke-sessions` with
+  `{ "reason": "..." }` (all users) or `{ "reason": "...", "organization_id": "..." }`
+  (one bank). Every token is invalidated at once and `security.emergency.revoke_all` is
+  audited. The calling admin must sign in again afterwards.
+- **New-device alerts:** a login from a new IP/browser pair writes `auth.login_new_device`
+  and a high-severity identity event. Send these to the SIEM and review them.
+- **Honeytokens:** set `HONEYTOKEN_EMAILS` to decoy addresses (never real users). Login
+  attempts write `security.honeytoken.tripped` and always fail. The decoy paths
+  `/api/v1/_canary/admin/export-keys` and `/api/v1/_canary/db-dump` always return `404` and
+  write the same audit action. Alert on both.
+- **Separate app host:** set `APPS_PUBLIC_ORIGIN=https://apps.example.com` and route
+  `/api/v1/portal-apps/` on that host. See `docs/operations/EDGE_PROTECTION.md` and
+  `infrastructure/edge/nginx-edge.conf.example`. Never send cookies to the app host.
+- **Database isolation:** production requires PostgreSQL. See
+  `docs/security/DATABASE_ISOLATION.md` and `infrastructure/postgres/rls_hardening.sql`
+  (template; the request-level tenant setting must be added before enabling RLS).
+- **Backup drills:** run `.venv/Scripts/python.exe scripts/restore_drill.py` for SQLite and
+  the PostgreSQL restore steps in `docs/operations/BACKUP_RESTORE_DRILL.md` weekly. Keep
+  immutable off-site copies.
+- **Supply chain and releases:** see `docs/operations/RELEASE_AND_SUPPLY_CHAIN.md`. The new
+  `security.yml` workflow has not been run on GitHub yet; check its first run.
+- **Not completed in code:** passkeys/WebAuthn, external WAF/DDoS setup, KMS/vault, SIEM
+  ingestion, external penetration test/bug bounty, staff training and tabletop drills.
+  These require accounts, suppliers or people and are listed with owners in
+  `docs/security/SECURITY_PROGRAM.md`.
+
+## 16. Accounts, sign-up and bank/office organizations
 
 - **Self-sign-up**: a person uses **Create account** on the login page. The account is created
   as an inactive `viewer`. An administrator opens **Administration → Users and roles** and

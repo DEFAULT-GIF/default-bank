@@ -227,6 +227,16 @@ indicators and extracted values are saved. See `docs/security/DEFENSIVE_REVERSE_
 | GET | `/recovery/dr-tests` | any | DR test records. |
 | POST | `/recovery/dr-tests` | A | Record a DR test. |
 
+## Admin security controls
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/admin/security/access-review` | A | Account review: roles, active state, MFA, live session count and risk flags (`privileged_without_mfa`, `disabled_privileged`, `session_on_disabled_account`, `privileged_never_signed_in`) with summary counts. |
+| POST | `/admin/security/emergency/revoke-sessions` | A | Kill switch. Body `{ "reason": "...", "organization_id": null }`. Bumps `token_version` and revokes sessions for all users, or only users of one active/pending organization when `organization_id` is given (`404` if not found). All old tokens stop working. Audited as `security.emergency.revoke_all`. |
+| GET/POST | `/_canary/admin/export-keys`, `/_canary/db-dump` | none | Decoy paths. Always `404`; writes `security.honeytoken.tripped` to the audit log. No data exists here. |
+
+Auth notes: a successful login from a new IP and browser pair returns `new_device: true`, writes `auth.login_new_device` and ingests a high-severity identity event. Emails listed in `HONEYTOKEN_EMAILS` always get the generic `401` and write `security.honeytoken.tripped` (`details.kind = "login"`).
+
 ## Simulation
 
 | Method | Path | Roles | Description |
@@ -254,6 +264,7 @@ indicators and extracted values are saved. See `docs/security/DEFENSIVE_REVERSE_
 
 - Tokens are stateless-signed but checked against the `sessions` table on each request.
 - Request bodies are validated before any handler runs.
-- With `DB_ENV=production`, the app refuses to start if `JWT_SECRET` is under 32 characters or is a default/test value, or if `SEED_ADMIN_PASSWORD` is the default.
+- With `DB_ENV=production`, the app refuses to start if `JWT_SECRET` is under 32 characters or is a default/test value, if `SEED_ADMIN_PASSWORD` is the default, if `DATABASE_URL` is not PostgreSQL, if `MFA_REQUIRED_ROLES` lacks `admin` or `org_admin`, or if `APPS_PUBLIC_ORIGIN` is not HTTPS.
+- Uploaded app launch links use `APPS_PUBLIC_ORIGIN` when set (separate cookieless app host), otherwise the API origin.
 - TOTP codes are single-use per user (replay counter checked at login).
 - Never put real customer data, credentials or card numbers in this demonstration environment.

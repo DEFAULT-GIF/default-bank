@@ -905,7 +905,7 @@ def launch_org_app(
             )
         settings = get_settings()
         token, _ = create_portal_app_token(target.id, settings.portal_app_token_minutes)
-        base = str(request.base_url).rstrip("/")
+        base = settings.apps_public_origin or str(request.base_url).rstrip("/")
         return {
             "mode": "bundle",
             "url": f"{base}/api/v1/portal-apps/{token}/",
