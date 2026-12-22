@@ -35,6 +35,7 @@ export function OrganizationPortal() {
   const [busy, setBusy] = useState(false);
 
   const [tab, setTab] = useState<PortalTab>("overview");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [apps, setApps] = useState<OrgApp[]>([]);
   const [appsError, setAppsError] = useState("");
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
@@ -126,6 +127,7 @@ export function OrganizationPortal() {
 
   const openApp = async (app: OrgApp) => {
     setAppMessage("");
+    setMenuOpen(false);
     try {
       const launched = await api<{ mode: string; url: string }>(`/org/apps/${app.id}/launch`, {
         method: "POST",
@@ -143,6 +145,7 @@ export function OrganizationPortal() {
   const showAppList = () => {
     setSelectedAppId(null);
     setLaunchUrl("");
+    setMenuOpen(false);
     setTab("apps");
   };
 
@@ -234,7 +237,8 @@ export function OrganizationPortal() {
 
   return (
     <div className="shell">
-      <aside className="sidebar open">
+      {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} />}
+      <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">DB</div>
           <div>
@@ -248,7 +252,10 @@ export function OrganizationPortal() {
             <button
               type="button"
               className={`nav-link nav-link-btn ${tab === "overview" ? "active" : ""}`}
-              onClick={() => setTab("overview")}
+              onClick={() => {
+                setTab("overview");
+                setMenuOpen(false);
+              }}
             >
               Organization overview
             </button>
@@ -292,6 +299,13 @@ export function OrganizationPortal() {
 
       <div className="main">
         <header className="topbar">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm menu-toggle"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            ☰ Menu
+          </button>
           <div className="topbar-title">
             <span className="muted small">Organization security portal</span>
           </div>
@@ -550,7 +564,7 @@ export function OrganizationPortal() {
                       <Empty text="No apps have been added yet." />
                     ) : (
                       <div className="table-wrap">
-                        <table>
+                        <table className="apps-table">
                           <thead>
                             <tr>
                               <th>Name</th>
@@ -648,7 +662,7 @@ export function OrganizationPortal() {
                         <>
                           <h4>Existing apps</h4>
                           <div className="table-wrap">
-                            <table>
+                            <table className="apps-table">
                               <thead>
                                 <tr>
                                   <th>Name</th>

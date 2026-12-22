@@ -166,7 +166,8 @@ p { margin: 0 0 10px; }
 
 .topbar-user { display: flex; align-items: center; gap: 12px; }
 .user-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.menu-toggle { display: none; }
+.topbar .menu-toggle { display: none; }
+.sidebar-backdrop { display: none; }
 
 .content {
   padding: 22px;
@@ -464,10 +465,24 @@ tr.clickable { cursor: pointer; }
     transition: left 0.2s ease; height: 100vh;
   }
   .sidebar.open { left: 0; }
-  .menu-toggle { display: inline-flex; }
+  .sidebar-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 35;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .topbar .menu-toggle { display: inline-flex; }
+  .topbar-title { display: none; }
   .grid-2, .grid-3, .grid-4, .grid-5 { grid-template-columns: 1fr; }
   .content { padding: 14px; }
   .topbar { padding: 10px 14px; }
   .user-meta strong { display: none; }
   .count-bar-row { grid-template-columns: 110px 1fr 40px; }
+}
+
+@media (max-width: 640px) {
+  .apps-table, .apps-table tbody, .apps-table tr, .apps-table td { display: block; width: 100%; }
+  .apps-table thead { display: none; }
+  .apps-table tr { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .apps-table tbody tr:last-child { border-bottom: none; }
+  .apps-table td { padding: 4px 0; border-bottom: none; }
+  .apps-table td:empty { display: none; }
 }
