@@ -80,6 +80,25 @@ jobs:
         env:
           DATABASE_URL: ${{ env.TEST_POSTGRES_URL }}
         run: python -m pytest -q tests/test_platform_postgres.py
+      - name: Install PostgreSQL 16 client tools
+        run: |
+          if ! dpkg -s postgresql-client-16 >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            if apt-cache show postgresql-client-16 >/dev/null 2>&1; then
+              sudo apt-get install -y -qq postgresql-client-16
+            else
+              sudo install -d /usr/share/postgresql-common/pgdg
+              sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+              . /etc/os-release
+              echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq postgresql-client-16
+            fi
+          fi
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_dump --version
+      - name: Run real pg_dump/pg_restore drill
+        run: python scripts/restore_drill.py --postgres-url "$TEST_POSTGRES_URL"
 
   audit:
     runs-on: ubuntu-latest
