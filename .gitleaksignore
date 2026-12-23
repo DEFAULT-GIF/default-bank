@@ -1,0 +1,2 @@
+# False positive: literal audit reason string ("bad_password"), not a credential.
+6c7ebbacc743fde9e19c53fe37aa34398483ce3e:backend/app/api/deps.py:generic-api-key:243
