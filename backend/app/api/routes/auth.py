@@ -520,6 +520,9 @@ def change_password(
             details={"reason": "bad_current_password", "ip": ip},
             ip_address=ip,
         )
+        # Count this like a failed login so a stolen session cannot guess the
+        # current password without limit.
+        _failed_login(db, request, user, reason="bad_password_change")
         db.commit()
         raise HTTPException(status_code=401, detail="Current password is not correct.")
     if payload.current_password == payload.new_password:
@@ -705,6 +708,18 @@ def mfa_disable(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     if not verify_password(payload.password, user.hashed_password):
+        record_audit(
+            db,
+            actor=user.email,
+            actor_role=user.role,
+            action="auth.mfa_disable_failed",
+            resource_type="user",
+            resource_id=user.id,
+            details={"reason": "bad_password", "ip": _client_ip(request)},
+            ip_address=_client_ip(request),
+        )
+        _failed_login(db, request, user, reason="bad_password_mfa_disable")
+        db.commit()
         raise HTTPException(status_code=401, detail="Password is not correct.")
     settings = get_settings()
     if user.role in settings.mfa_required_roles:
