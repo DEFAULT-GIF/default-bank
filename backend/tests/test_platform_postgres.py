@@ -135,6 +135,11 @@ def test_rls_isolates_organizations_on_postgres():
                         contact_email=f"b-{suffix}@bank.test",
                         status="active",
                     ),
+                ]
+            )
+            session.flush()
+            session.add_all(
+                [
                     User(
                         id=user_a_id,
                         email=f"user-a-{suffix}@alpha.test",
