@@ -13,17 +13,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, verify_step_up
 from app.api.routes.auth import _client_ip, _set_session_cookies
 from app.api.serializers import user_out
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import (
-    create_access_token,
-    decrypt_totp_secret,
-    verify_password,
-    verify_totp_counter,
-)
+from app.core.security import create_access_token
 from app.core.utils import iso_z, utcnow
 from app.core.webauthn import (
     SUPPORTED_ALGS,
@@ -136,7 +131,9 @@ def register_options(
             "attestation": "none",
             "authenticatorSelection": {
                 "residentKey": "preferred",
-                "userVerification": "preferred",
+                "userVerification": (
+                    "required" if user.role in settings.mfa_required_roles else "preferred"
+                ),
             },
             "excludeCredentials": [
                 {
@@ -159,6 +156,14 @@ def register_verify(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     settings = get_settings()
+    verify_step_up(
+        db,
+        user,
+        request,
+        current_password=payload.current_password,
+        totp_code=payload.totp_code,
+        action="auth.passkey_register",
+    )
     challenge = _consume_challenge(
         db, challenge_id=payload.challenge_id, purpose="register", user_id=user.id
     )
@@ -169,6 +174,7 @@ def register_verify(
             expected_challenge=challenge.challenge,
             rp_id=settings.webauthn_rp_id,
             allowed_origins=settings.webauthn_origins,
+            require_user_verification=user.role in settings.mfa_required_roles,
         )
     except WebAuthnError as exc:
         db.commit()
@@ -242,13 +248,16 @@ def login_options(
         ]
     challenge = _issue_challenge(db, purpose="authenticate", user_id=user.id if user else None)
     db.commit()
+    require_uv = bool(
+        user is not None and user.role in settings.mfa_required_roles and user.mfa_enabled
+    )
     return {
         "challenge_id": challenge.id,
         "publicKey": {
             "challenge": challenge.challenge,
             "rpId": settings.webauthn_rp_id,
             "timeout": settings.webauthn_challenge_ttl_seconds * 1000,
-            "userVerification": "preferred",
+            "userVerification": "required" if require_uv else "preferred",
             "allowCredentials": allow_credentials,
         },
     }
@@ -296,6 +305,9 @@ def login_verify(
             expected_challenge=challenge.challenge,
             rp_id=settings.webauthn_rp_id,
             allowed_origins=settings.webauthn_origins,
+            require_user_verification=(
+                user.role in settings.mfa_required_roles and user.mfa_enabled
+            ),
         )
     except PasskeyCloneError as exc:
         record_audit(
@@ -395,22 +407,14 @@ def revoke_passkey(
     if record is None or record.user_id != user.id:
         raise HTTPException(status_code=404, detail="Passkey not found.")
 
-    verified = False
-    if payload.totp_code and user.mfa_enabled and user.totp_secret:
-        secret = decrypt_totp_secret(user.totp_secret)
-        matched = verify_totp_counter(secret, payload.totp_code)
-        if matched is not None and (
-            user.totp_last_counter is None or matched > user.totp_last_counter
-        ):
-            user.totp_last_counter = matched
-            verified = True
-    elif payload.current_password:
-        verified = verify_password(payload.current_password, user.hashed_password)
-    if not verified:
-        raise HTTPException(
-            status_code=401,
-            detail="Provide your current password or a fresh TOTP code to revoke a passkey.",
-        )
+    verify_step_up(
+        db,
+        user,
+        request,
+        current_password=payload.current_password,
+        totp_code=payload.totp_code,
+        action="auth.passkey_revoke",
+    )
 
     if record.revoked_at is None:
         record.revoked_at = utcnow()

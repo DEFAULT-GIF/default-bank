@@ -125,6 +125,8 @@ class PasskeyRegisterVerifyRequest(BaseModel):
     attestation_object: str = Field(min_length=1, max_length=16384)
     label: str = Field(default="Security key", max_length=128)
     transports: list[str] = Field(default_factory=list, max_length=8)
+    current_password: str | None = Field(default=None, max_length=256)
+    totp_code: str | None = Field(default=None, max_length=10)
 
 
 class PasskeyLoginOptionsRequest(BaseModel):

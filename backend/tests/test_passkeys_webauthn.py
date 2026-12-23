@@ -154,7 +154,12 @@ def test_passkey_register_login_clone_detection_and_revoke(client, admin_headers
     bad = client.post(
         "/api/v1/auth/passkeys/register/verify",
         headers=admin_headers,
-        json={"challenge_id": challenge_id, **bad_att, "label": "YubiKey 5"},
+        json={
+            "challenge_id": challenge_id,
+            **bad_att,
+            "label": "YubiKey 5",
+            "current_password": ADMIN_PASSWORD,
+        },
     )
     assert bad.status_code == 400
 
@@ -169,6 +174,7 @@ def test_passkey_register_login_clone_detection_and_revoke(client, admin_headers
             **att,
             "label": "YubiKey 5",
             "transports": ["usb"],
+            "current_password": ADMIN_PASSWORD,
         },
     )
     assert created.status_code == 201, created.text
@@ -179,7 +185,12 @@ def test_passkey_register_login_clone_detection_and_revoke(client, admin_headers
     replayed = client.post(
         "/api/v1/auth/passkeys/register/verify",
         headers=admin_headers,
-        json={"challenge_id": opts2.json()["challenge_id"], **att, "label": "Replay"},
+        json={
+            "challenge_id": opts2.json()["challenge_id"],
+            **att,
+            "label": "Replay",
+            "current_password": ADMIN_PASSWORD,
+        },
     )
     assert replayed.status_code == 400
 
@@ -235,8 +246,8 @@ def test_passkey_register_login_clone_detection_and_revoke(client, admin_headers
     assert audit.status_code == 200
     assert audit.json()["total"] == 1
 
-    # 6. Revoking requires password or TOTP.
-    assert client.request("DELETE", f"/api/v1/auth/passkeys/{passkey_id}", headers=admin_headers, json={}).status_code == 401
+    # 6. Revoking requires password or TOTP (step-up).
+    assert client.request("DELETE", f"/api/v1/auth/passkeys/{passkey_id}", headers=admin_headers, json={}).status_code == 403
     assert client.request(
         "DELETE",
         f"/api/v1/auth/passkeys/{passkey_id}",
@@ -277,6 +288,7 @@ def test_expired_challenge_and_deep_cbor_rejected(client, admin_headers):
             "credential_id": "abc",
             "client_data_json": "abc",
             "attestation_object": "abc",
+            "current_password": ADMIN_PASSWORD,
         },
     )
     assert res.status_code == 400
