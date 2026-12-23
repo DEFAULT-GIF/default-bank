@@ -40,9 +40,14 @@ on the development database and passed; the source database was not modified.
    and notes (admin only), or use the Recovery page. Record the restore test against the
    backup in the console.
 
-**Not verified here:** PostgreSQL client tools were not installed on the development
-machine, so a real `pg_dump`/`pg_restore` drill has not been run. Run it on the real
-deployment before go-live and every week.
+Automated CLI drill (creates a temporary database, runs `pg_dump` + SHA-256 + `pg_restore`,
+checks required tables, `alembic_version`, and exact row counts, then drops the temp DB):
+```bash
+python scripts/restore_drill.py --postgres-url "$DATABASE_URL"
+```
+Passwords are passed through libpq environment variables (`PGPASSWORD`), never on the command
+line, and are redacted from the JSON output. The `postgres` CI job runs this drill on every
+pull request against PostgreSQL 16.
 
 ## Off-site and immutable copies
 
