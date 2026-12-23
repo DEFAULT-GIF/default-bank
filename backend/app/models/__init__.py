@@ -8,6 +8,7 @@ from app.models.models import (
     IntegrityBaseline,
     Organization,
     OrganizationApp,
+    PasskeyCredential,
     RateLimitHit,
     RiskAssessment,
     RuleWeight,
@@ -15,6 +16,7 @@ from app.models.models import (
     SessionRecord,
     ThreatIndicator,
     User,
+    WebAuthnChallenge,
 )
 
 __all__ = [
@@ -27,6 +29,7 @@ __all__ = [
     "IntegrityBaseline",
     "Organization",
     "OrganizationApp",
+    "PasskeyCredential",
     "RateLimitHit",
     "RiskAssessment",
     "RuleWeight",
@@ -34,4 +37,5 @@ __all__ = [
     "SessionRecord",
     "ThreatIndicator",
     "User",
+    "WebAuthnChallenge",
 ]

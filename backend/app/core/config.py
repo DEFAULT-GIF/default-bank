@@ -58,6 +58,10 @@ class Settings:
     portal_app_token_minutes: int
     apps_public_origin: str
     honeytoken_emails: list[str]
+    webauthn_rp_id: str
+    webauthn_rp_name: str
+    webauthn_origins: list[str]
+    webauthn_challenge_ttl_seconds: int
 
 
 @lru_cache(maxsize=1)
@@ -120,6 +124,17 @@ def get_settings() -> Settings:
         portal_app_token_minutes=int(os.environ.get("PORTAL_APP_TOKEN_MINUTES", "10")),
         apps_public_origin=os.environ.get("APPS_PUBLIC_ORIGIN", "").strip().rstrip("/"),
         honeytoken_emails=[item.lower() for item in _csv(os.environ.get("HONEYTOKEN_EMAILS", ""))],
+        webauthn_rp_id=os.environ.get("WEBAUTHN_RP_ID", "localhost").strip(),
+        webauthn_rp_name=os.environ.get("WEBAUTHN_RP_NAME", "DEFAULT BANK").strip(),
+        webauthn_origins=_csv(
+            os.environ.get(
+                "WEBAUTHN_ORIGINS",
+                ""
+                if environment == "production"
+                else os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"),
+            )
+        ),
+        webauthn_challenge_ttl_seconds=int(os.environ.get("WEBAUTHN_CHALLENGE_TTL_SECONDS", "300")),
     )
 
 
@@ -152,5 +167,23 @@ def security_configuration_errors(settings: Settings) -> list[str]:
         is_local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
         if parsed.scheme != "https" and not is_local:
             errors.append("CORS_ORIGINS must use https:// for every non-local origin in production.")
+            break
+    rp_id = settings.webauthn_rp_id
+    if not rp_id or "://" in rp_id or "/" in rp_id or "*" in rp_id or any(ch.isspace() for ch in rp_id):
+        errors.append("WEBAUTHN_RP_ID must be a bare domain name in production.")
+    for wa_origin in settings.webauthn_origins:
+        parsed_wa = urlparse(wa_origin)
+        if (
+            wa_origin == "*"
+            or parsed_wa.scheme != "https"
+            or not parsed_wa.hostname
+            or parsed_wa.username
+            or parsed_wa.password
+            or parsed_wa.path not in ("", "/")
+            or parsed_wa.query
+            or parsed_wa.fragment
+            or "*" in wa_origin
+        ):
+            errors.append("WEBAUTHN_ORIGINS must list exact https:// origins, without paths or wildcards, in production.")
             break
     return errors
