@@ -168,6 +168,8 @@ class OrgUserUpdate(BaseModel):
     role: ORG_ROLE_LITERAL | None = None
     is_active: bool | None = None
     full_name: str | None = Field(default=None, max_length=255)
+    current_password: str | None = Field(default=None, max_length=256)
+    totp_code: str | None = Field(default=None, max_length=10)
 
 
 class OrgAppCreate(BaseModel):
@@ -247,6 +249,8 @@ class UserUpdate(BaseModel):
     role: ROLE_LITERAL | None = None
     is_active: bool | None = None
     full_name: str | None = Field(default=None, max_length=255)
+    current_password: str | None = Field(default=None, max_length=256)
+    totp_code: str | None = Field(default=None, max_length=10)
 
 
 class UrlAnalysisRequest(BaseModel):
@@ -348,6 +352,8 @@ class IndicatorCreate(BaseModel):
 class EmergencyRevokeRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
     organization_id: str | None = Field(default=None, max_length=36)
+    current_password: str | None = Field(default=None, max_length=256)
+    totp_code: str | None = Field(default=None, max_length=10)
 
 
 class BackupCreate(BaseModel):
