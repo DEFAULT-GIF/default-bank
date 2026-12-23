@@ -11,6 +11,7 @@ from app.api.deps import require_analyst, require_any
 from app.api.serializers import event_out, indicator_out
 from app.core.database import get_db
 from app.core.utils import iso_z
+from app.core.client_ip import get_client_ip
 from app.models import SecurityEvent, ThreatIndicator, User
 from app.modules.audit.service import record_audit
 from app.modules.intelligence.service import entity_timeline, normalize_indicator
@@ -89,7 +90,7 @@ def create_indicator(
         resource_type="indicator",
         resource_id=indicator.id,
         details={"type": indicator.indicator_type, "value": indicator.value},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return indicator_out(indicator)
@@ -114,7 +115,7 @@ def retire_indicator(
         resource_type="indicator",
         resource_id=indicator.id,
         details={"value": indicator.value},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return indicator_out(indicator)

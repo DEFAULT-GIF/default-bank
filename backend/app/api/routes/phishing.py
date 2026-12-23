@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_analyst
 from app.api.serializers import assessment_out, event_out, incident_out
 from app.core.database import get_db
+from app.core.client_ip import get_client_ip
 from app.events.pipeline import ingest_event
 from app.models import User
 from app.modules.audit.service import record_audit
@@ -25,7 +26,7 @@ def _entity_for_host(host: str) -> str:
 
 
 def _ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return get_client_ip(request)
 
 
 @router.post("/analyze-url")

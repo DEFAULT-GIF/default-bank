@@ -11,6 +11,7 @@ from app.api.deps import require_admin
 from app.api.serializers import organization_out, user_out
 from app.core.database import get_db
 from app.core.utils import utcnow
+from app.core.client_ip import get_client_ip
 from app.events.constants import ORG_STATUSES
 from app.models import Organization, User
 from app.modules.audit.service import record_audit
@@ -20,7 +21,7 @@ router = APIRouter(prefix="/organizations", tags=["organizations"])
 
 
 def _ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return get_client_ip(request)
 
 
 def _org_out(db: Session, organization: Organization) -> dict[str, Any]:

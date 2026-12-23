@@ -26,6 +26,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.utils import utcnow
 from app.core.security import create_portal_app_token, hash_password, password_policy_errors
+from app.core.client_ip import get_client_ip
 from app.events.constants import MODULES
 from app.events.pipeline import ingest_event
 from app.models import (
@@ -63,7 +64,7 @@ MAX_ORG_APPS = 20
 
 
 def _ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return get_client_ip(request)
 
 
 def _unique_app_slug(db: Session, organization_id: str, name: str) -> str:

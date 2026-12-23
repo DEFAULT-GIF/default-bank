@@ -57,6 +57,7 @@ class Settings:
     portal_app_token_minutes: int
     apps_public_origin: str
     honeytoken_emails: list[str]
+    trusted_proxy_ips: list[str]
 
 
 @lru_cache(maxsize=1)
@@ -119,6 +120,7 @@ def get_settings() -> Settings:
         portal_app_token_minutes=int(os.environ.get("PORTAL_APP_TOKEN_MINUTES", "10")),
         apps_public_origin=os.environ.get("APPS_PUBLIC_ORIGIN", "").strip().rstrip("/"),
         honeytoken_emails=[item.lower() for item in _csv(os.environ.get("HONEYTOKEN_EMAILS", ""))],
+        trusted_proxy_ips=_csv(os.environ.get("TRUSTED_PROXY_IPS", "")),
     )
 
 

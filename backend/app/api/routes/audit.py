@@ -16,6 +16,7 @@ from app.api.deps import require_auditor
 from app.api.serializers import audit_out
 from app.core.database import get_db
 from app.core.utils import iso_z, to_naive_utc
+from app.core.client_ip import get_client_ip
 from app.models import AuditLog, User
 from app.modules.audit.service import GENESIS_HASH, record_audit, verify_chain
 
@@ -105,7 +106,7 @@ def export_audit(
         resource_type="audit_log",
         resource_id=format,
         details={"rows": len(rows), "format": format},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     stamp = iso_z(func_now()) or ""

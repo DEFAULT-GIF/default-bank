@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_analyst, require_any
 from app.core.database import get_db
+from app.core.client_ip import get_client_ip
 from app.models import User
 from app.modules.audit.service import record_audit
 from app.schemas.schemas import AttackPatternReplayRequest, ScenarioRunRequest
@@ -48,7 +49,7 @@ def replay_all_patterns(
             "synthetic": True,
             "offline_only": True,
         },
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return result
@@ -88,7 +89,7 @@ def replay_attack_pattern(
             "synthetic": True,
             "offline_only": True,
         },
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return result
@@ -118,7 +119,7 @@ def run(
             "max_risk_score": result["max_risk_score"],
             "synthetic": True,
         },
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return result

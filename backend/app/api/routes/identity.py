@@ -11,6 +11,7 @@ from app.api.deps import require_admin, require_analyst, require_any
 from app.api.serializers import assessment_out, device_out, event_out, session_out
 from app.core.database import get_db
 from app.core.utils import utcnow
+from app.core.client_ip import get_client_ip
 from app.models import SessionRecord, User
 from app.modules.audit.service import record_audit
 from app.modules.identity.service import list_devices, register_device
@@ -44,7 +45,7 @@ def create_device(
         resource_type="device",
         resource_id=device.device_id,
         details={"entity_id": device.entity_id, "trusted": device.trusted, "risk_score": result.event.risk_score},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return {
@@ -86,7 +87,7 @@ def revoke_session(
         resource_type="session",
         resource_id=session.id,
         details={"target_user": owner.email if owner else session.user_id},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return session_out(session)

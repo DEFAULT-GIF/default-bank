@@ -31,6 +31,7 @@ from app.api.routes import (
     transaction,
     users,
 )
+from app.core.client_ip import get_client_ip
 from app.core.config import get_settings, security_configuration_errors
 from app.core.database import get_db, get_session_factory, init_db
 from app.core.rate_limit import limiter
@@ -108,7 +109,7 @@ def create_app() -> FastAPI:
                             status_code=413,
                             content={"detail": "Request body is too large."},
                         )
-            client = request.client.host if request.client else "unknown"
+            client = get_client_ip(request, settings)
             if path in ("/api/v1/auth/register", "/api/v1/auth/register-organization"):
                 allowed, retry = limiter.allow(
                     f"register:{client}", settings.register_rate_limit_per_minute
