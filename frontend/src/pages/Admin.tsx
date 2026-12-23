@@ -90,8 +90,25 @@ export function Admin() {
 
   const updateUser = async (target: ApiUser, changes: Record<string, unknown>) => {
     setUserMessage("");
+    const needsStepUp = "role" in changes || ("is_active" in changes && target.role === "admin");
+    const body: Record<string, unknown> = { ...changes };
+    if (needsStepUp) {
+      const proof = window.prompt(
+        "Confirm your identity to change roles or admin status.\n" +
+          "Enter your current password (or a 6-digit TOTP code):"
+      );
+      if (!proof) {
+        setUserMessage("Change cancelled: step-up verification is required.");
+        return;
+      }
+      if (/^\d{6}$/.test(proof.trim()) && user?.mfa_enabled) {
+        body.totp_code = proof.trim();
+      } else {
+        body.current_password = proof;
+      }
+    }
     try {
-      await api(`/users/${target.id}`, { method: "PATCH", body: changes });
+      await api(`/users/${target.id}`, { method: "PATCH", body });
       setTick((value) => value + 1);
     } catch (err: any) {
       setUserMessage(err.message);

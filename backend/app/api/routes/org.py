@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_org_admin, require_org_analyst, require_org_any
+from app.api.deps import require_org_admin, require_org_analyst, require_org_any, verify_step_up
 from app.api.serializers import (
     assessment_out,
     event_out,
@@ -404,6 +404,17 @@ def update_org_user(
     ):
         raise HTTPException(status_code=400, detail="At least one active organization administrator is required.")
 
+    step_up_method: str | None = None
+    if "role" in changes or ("is_active" in changes and target.role == "org_admin"):
+        step_up_method = verify_step_up(
+            db,
+            user,
+            request,
+            current_password=payload.current_password,
+            totp_code=payload.totp_code,
+            action="org.user.role_or_admin_update",
+        )
+
     if payload.role is not None:
         target.role = payload.role
     if payload.is_active is not None:
@@ -419,7 +430,11 @@ def update_org_user(
         action="org.user.updated",
         resource_type="user",
         resource_id=target.id,
-        details={"changes": changes, "organization_id": user.organization_id},
+        details={
+            "changes": changes,
+            "organization_id": user.organization_id,
+            **({"step_up_method": step_up_method} if step_up_method else {}),
+        },
         ip_address=_ip(request),
     )
     db.commit()

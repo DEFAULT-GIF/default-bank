@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_admin
+from app.api.deps import require_admin, verify_step_up
 from app.api.serializers import user_out
 from app.core.database import get_db
 from app.core.security import hash_password, password_policy_errors
@@ -104,6 +104,17 @@ def update_user(
         if admins < 1:
             raise HTTPException(status_code=400, detail="At least one active administrator is required.")
 
+    step_up_method: str | None = None
+    if "role" in changes or ("is_active" in changes and target.role == "admin"):
+        step_up_method = verify_step_up(
+            db,
+            admin,
+            request,
+            current_password=payload.current_password,
+            totp_code=payload.totp_code,
+            action="user.role_or_admin_update",
+        )
+
     if payload.role is not None:
         target.role = payload.role
     if payload.is_active is not None:
@@ -119,7 +130,7 @@ def update_user(
         action="user.updated",
         resource_type="user",
         resource_id=target.id,
-        details={"changes": changes},
+        details={"changes": changes, **({"step_up_method": step_up_method} if step_up_method else {})},
         ip_address=_ip(request),
     )
     if "role" in changes:

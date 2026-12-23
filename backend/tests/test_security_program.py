@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from app.core.config import get_settings
-from tests.helpers import USER_PASSWORD, auth_headers, login, make_user
+from tests.helpers import ADMIN_PASSWORD, USER_PASSWORD, auth_headers, login, make_user
 
 
 def test_isolation_headers_and_portal_app_headers(client):
@@ -43,7 +43,7 @@ def test_access_review_and_emergency_revoke(client, admin_headers):
     revoked = client.post(
         "/api/v1/admin/security/emergency/revoke-sessions",
         headers=admin_headers,
-        json={"reason": "suspected session theft drill"},
+        json={"reason": "suspected session theft drill", "current_password": ADMIN_PASSWORD},
     )
     assert revoked.status_code == 200, revoked.text
     result = revoked.json()
