@@ -71,6 +71,40 @@ def test_mfa_lifecycle(client):
     assert login(client).status_code == 200
 
 
+def test_password_change_revokes_other_sessions(client):
+    first = login(client)
+    assert first.status_code == 200
+    old_headers = {"Authorization": f"Bearer {first.json()['access_token']}"}
+    second = login(client)
+    keep_headers = {"Authorization": f"Bearer {second.json()['access_token']}"}
+
+    wrong = client.post(
+        "/api/v1/auth/password/change",
+        headers=old_headers,
+        json={"current_password": "WrongPass!123", "new_password": "FreshPass!98765"},
+    )
+    assert wrong.status_code == 401
+    weak = client.post(
+        "/api/v1/auth/password/change",
+        headers=old_headers,
+        json={"current_password": "AdminPass!12345", "new_password": "short"},
+    )
+    assert weak.status_code == 422
+
+    changed = client.post(
+        "/api/v1/auth/password/change",
+        headers=old_headers,
+        json={"current_password": "AdminPass!12345", "new_password": "FreshPass!98765"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["sessions_revoked"] >= 2
+    fresh_headers = {"Authorization": f"Bearer {changed.json()['access_token']}"}
+    assert client.get("/api/v1/auth/me", headers=fresh_headers).status_code == 200
+    assert client.get("/api/v1/auth/me", headers=keep_headers).status_code == 401
+    assert login(client, password="AdminPass!12345").status_code == 401
+    assert login(client, password="FreshPass!98765").status_code == 200
+
+
 def test_rbac_permissions(client, admin_headers):
     make_user(client, admin_headers, "viewer@test.local", "viewer")
     make_user(client, admin_headers, "analyst@test.local", "analyst")

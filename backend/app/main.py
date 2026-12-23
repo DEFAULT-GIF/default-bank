@@ -61,13 +61,15 @@ def create_app() -> FastAPI:
     config_errors = security_configuration_errors(settings)
     if config_errors:
         raise RuntimeError("Insecure production configuration: " + " ".join(config_errors))
+    is_production = settings.environment == "production"
     app = FastAPI(
         title="DEFAULT BANK API",
         description=DESCRIPTION,
         version=APP_VERSION,
-        docs_url="/api/docs",
+        # Hide the schema and docs in production to reduce reconnaissance surface.
+        docs_url=None if is_production else "/api/docs",
         redoc_url=None,
-        openapi_url="/api/openapi.json",
+        openapi_url=None if is_production else "/api/openapi.json",
         lifespan=lifespan,
     )
 

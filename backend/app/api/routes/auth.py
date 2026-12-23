@@ -38,6 +38,7 @@ from app.schemas.schemas import (
     MfaDisableRequest,
     MfaEnableRequest,
     OrganizationApplyRequest,
+    PasswordChangeRequest,
     RegisterRequest,
 )
 
@@ -490,6 +491,98 @@ def revoke_my_session(
     )
     db.commit()
     return {"status": "revoked"}
+
+
+@router.post("/password/change")
+def change_password(
+    payload: PasswordChangeRequest,
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Change the signed-in user's password and end every older session."""
+    ip = _client_ip(request)
+    if not verify_password(payload.current_password, user.hashed_password):
+        record_audit(
+            db,
+            actor=user.email,
+            actor_role=user.role,
+            action="auth.password_change_failed",
+            resource_type="user",
+            resource_id=user.id,
+            details={"reason": "bad_current_password", "ip": ip},
+            ip_address=ip,
+        )
+        db.commit()
+        raise HTTPException(status_code=401, detail="Current password is not correct.")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(
+            status_code=422, detail="New password must be different from the current password."
+        )
+    errors = password_policy_errors(payload.new_password)
+    if errors:
+        raise HTTPException(status_code=422, detail=" ".join(errors))
+    user.hashed_password = hash_password(payload.new_password)
+    user.token_version += 1
+    now = utcnow()
+    active_sessions = list(
+        db.scalars(
+            select(SessionRecord).where(
+                SessionRecord.user_id == user.id, SessionRecord.revoked_at.is_(None)
+            )
+        ).all()
+    )
+    for session_row in active_sessions:
+        session_row.revoked_at = now
+    token, jti, exp = create_access_token(user.id, user.role, user.token_version)
+    fresh = SessionRecord(
+        user_id=user.id,
+        jti=jti,
+        ip_address=ip,
+        user_agent=(request.headers.get("user-agent") or "")[:255],
+        expires_at=datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None),
+    )
+    db.add(fresh)
+    db.flush()
+    _set_session_cookies(response, token, jti, exp)
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="auth.password_changed",
+        resource_type="user",
+        resource_id=user.id,
+        details={"ip": ip, "sessions_revoked": len(active_sessions)},
+        ip_address=ip,
+    )
+    db.flush()
+    from app.schemas.schemas import EventIn
+
+    ingest_event(
+        db,
+        EventIn(
+            source_module="identity",
+            category="login_success",
+            severity="high",
+            entity_id=f"user:{user.id}",
+            title="Password changed",
+            description="The account password was changed and all older sessions were ended.",
+            metadata={"email": user.email, "ip": ip, "password_changed": True},
+            is_synthetic=False,
+        ),
+        actor="auth-service",
+        allow_correlation=False,
+    )
+    db.commit()
+    return {
+        "status": "password_changed",
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_at": iso_z(datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None)),
+        "sessions_revoked": len(active_sessions),
+        "user": user_out(user),
+    }
 
 
 @router.post("/mfa/setup")

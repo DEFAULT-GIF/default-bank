@@ -105,6 +105,11 @@ class MfaEnableRequest(BaseModel):
     code: str = Field(min_length=6, max_length=6)
 
 
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
+
+
 class MfaDisableRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
