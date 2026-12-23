@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlparse
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = BACKEND_DIR.parent
@@ -141,4 +142,15 @@ def security_configuration_errors(settings: Settings) -> list[str]:
     origin = settings.apps_public_origin
     if origin and (not origin.startswith("https://") or len(origin) <= len("https://")):
         errors.append("APPS_PUBLIC_ORIGIN must be a valid https:// origin in production.")
+    if not (5 <= settings.access_token_minutes <= 120):
+        errors.append("ACCESS_TOKEN_MINUTES must be between 5 and 120 in production.")
+    for cors_origin in settings.cors_origins:
+        parsed = urlparse(cors_origin)
+        if cors_origin == "*" or parsed.scheme not in ("http", "https") or not parsed.hostname:
+            errors.append("CORS_ORIGINS must list exact http(s) origins, without a wildcard, in production.")
+            break
+        is_local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+        if parsed.scheme != "https" and not is_local:
+            errors.append("CORS_ORIGINS must use https:// for every non-local origin in production.")
+            break
     return errors

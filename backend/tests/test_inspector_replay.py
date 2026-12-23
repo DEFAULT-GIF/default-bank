@@ -269,6 +269,28 @@ def test_production_startup_rejects_weak_secrets(app_env, monkeypatch):
     with pytest.raises(RuntimeError, match="SEED_ADMIN_PASSWORD"):
         create_app()
 
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", "LongEnough!Secret123")
+    monkeypatch.setenv("CORS_ORIGINS", "*")
+    get_settings.cache_clear()
+    with pytest.raises(RuntimeError, match="CORS_ORIGINS"):
+        create_app()
+
+    monkeypatch.setenv("CORS_ORIGINS", "http://console.example.com")
+    get_settings.cache_clear()
+    with pytest.raises(RuntimeError, match="https://"):
+        create_app()
+
+    monkeypatch.setenv("CORS_ORIGINS", "https://console.example.com")
+    monkeypatch.setenv("ACCESS_TOKEN_MINUTES", "600")
+    get_settings.cache_clear()
+    with pytest.raises(RuntimeError, match="ACCESS_TOKEN_MINUTES"):
+        create_app()
+
+    monkeypatch.setenv("ACCESS_TOKEN_MINUTES", "60")
+    get_settings.cache_clear()
+    application = create_app()
+    assert application.title == "DEFAULT BANK API"
+
 
 def test_chunked_request_bodies_are_rejected(client):
     response = client.post(

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import functools
 import hashlib
 import hmac
 import json
@@ -62,6 +63,20 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
     except (ValueError, TypeError, OverflowError):
         return False
+
+
+def verify_dummy_password(password: str) -> None:
+    """Run one scrypt hash check so an unknown account costs the same time as a real one."""
+    verify_password(password, _dummy_password_hash())
+
+
+def _dummy_password_hash() -> str:
+    return _cached_dummy_password_hash()
+
+
+@functools.lru_cache(maxsize=1)
+def _cached_dummy_password_hash() -> str:
+    return hash_password(secrets.token_urlsafe(24))
 
 
 def password_needs_rehash(encoded: str) -> bool:
