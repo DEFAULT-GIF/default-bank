@@ -23,6 +23,7 @@ from app.core.security import (
     encrypt_totp_secret,
     generate_totp_secret,
     hash_password,
+    hash_user_agent,
     password_needs_rehash,
     password_policy_errors,
     totp_provisioning_uri,
@@ -224,8 +225,10 @@ def login(
     user.failed_attempts = 0
     user.locked_until = None
     user.last_login_at = now
-    user_agent = (request.headers.get("user-agent") or "")[:255]
-    ua_hash = hashlib.sha256(user_agent.encode("utf-8")).hexdigest()[:16]
+    user_agent_full = request.headers.get("user-agent") or ""
+    user_agent = user_agent_full[:255]
+    ua_hash_full = hash_user_agent(user_agent_full)
+    ua_hash = ua_hash_full[:16]
     previous_logins = db.scalars(
         select(AuditLog)
         .where(AuditLog.action == "auth.login_success", AuditLog.actor == user.email)
@@ -248,7 +251,9 @@ def login(
         jti=jti,
         ip_address=ip,
         user_agent=user_agent,
+        user_agent_hash=ua_hash_full,
         expires_at=datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None),
+        last_seen_at=now,
     )
     db.add(session)
     db.flush()
@@ -536,12 +541,15 @@ def change_password(
     for session_row in active_sessions:
         session_row.revoked_at = now
     token, jti, exp = create_access_token(user.id, user.role, user.token_version)
+    fresh_ua = request.headers.get("user-agent") or ""
     fresh = SessionRecord(
         user_id=user.id,
         jti=jti,
         ip_address=ip,
-        user_agent=(request.headers.get("user-agent") or "")[:255],
+        user_agent=fresh_ua[:255],
+        user_agent_hash=hash_user_agent(fresh_ua),
         expires_at=datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None),
+        last_seen_at=now,
     )
     db.add(fresh)
     db.flush()
@@ -658,12 +666,15 @@ def mfa_enable(
             current.revoked_at = utcnow()
         token, jti, exp = create_access_token(user.id, user.role, user.token_version)
         ip = _client_ip(request)
+        upgrade_ua = request.headers.get("user-agent") or ""
         upgrade = SessionRecord(
             user_id=user.id,
             jti=jti,
             ip_address=ip,
-            user_agent=(request.headers.get("user-agent") or "")[:255],
+            user_agent=upgrade_ua[:255],
+            user_agent_hash=hash_user_agent(upgrade_ua),
             expires_at=datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None),
+            last_seen_at=utcnow(),
         )
         db.add(upgrade)
         db.flush()

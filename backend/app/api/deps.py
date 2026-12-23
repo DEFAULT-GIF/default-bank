@@ -2,21 +2,26 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
+import hmac
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import (
     CSRF_HEADER_NAME,
     SESSION_COOKIE_NAME,
     decode_access_token,
+    hash_user_agent,
     verify_csrf_token,
 )
 from app.core.utils import utcnow
 from app.models import Organization, SessionRecord, User
+from app.modules.audit.service import record_audit
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -63,10 +68,12 @@ def get_token_claims(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="CSRF check failed. Reload the page and try again.",
             )
+    request.state.session_from_cookie = from_cookie
     return claims
 
 
 def get_current_user(
+    request: Request,
     claims: dict = Depends(get_token_claims),
     db: Session = Depends(get_db),
 ) -> User:
@@ -78,8 +85,53 @@ def get_current_user(
     session = db.scalars(
         select(SessionRecord).where(SessionRecord.jti == str(claims.get("jti", "")))
     ).first()
-    if session is None or session.revoked_at is not None or session.expires_at < utcnow():
+    now = utcnow()
+    if session is None or session.revoked_at is not None or session.expires_at < now:
         raise unauthorized("Session has ended. Log in again.")
+
+    ip = request.client.host if request.client else "unknown"
+    from_cookie = bool(getattr(request.state, "session_from_cookie", False))
+    if from_cookie:
+        expected_ua_hash = session.user_agent_hash or hash_user_agent(session.user_agent)
+        actual_ua_hash = hash_user_agent(request.headers.get("user-agent"))
+        if not hmac.compare_digest(expected_ua_hash, actual_ua_hash):
+            session.revoked_at = now
+            record_audit(
+                db,
+                actor=user.email,
+                actor_role=user.role,
+                action="auth.session_ua_mismatch",
+                resource_type="session",
+                resource_id=session.id,
+                details={
+                    "expected_ua_hash": expected_ua_hash[:16],
+                    "actual_ua_hash": actual_ua_hash[:16],
+                },
+                ip_address=ip,
+            )
+            db.commit()
+            raise unauthorized("Session binding check failed. Log in again.")
+
+    idle_minutes = get_settings().session_idle_timeout_minutes
+    if idle_minutes > 0 and session.last_seen_at is not None:
+        if session.last_seen_at < now - timedelta(minutes=idle_minutes):
+            session.revoked_at = now
+            record_audit(
+                db,
+                actor=user.email,
+                actor_role=user.role,
+                action="auth.session_idle_timeout",
+                resource_type="session",
+                resource_id=session.id,
+                details={"idle_timeout_minutes": idle_minutes},
+                ip_address=ip,
+            )
+            db.commit()
+            raise unauthorized("Session timed out due to inactivity. Log in again.")
+
+    if session.last_seen_at is None or (now - session.last_seen_at).total_seconds() >= 1:
+        session.last_seen_at = now
+        db.commit()
     return user
 
 

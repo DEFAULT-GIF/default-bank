@@ -57,6 +57,7 @@ class Settings:
     portal_app_token_minutes: int
     apps_public_origin: str
     honeytoken_emails: list[str]
+    session_idle_timeout_minutes: int
 
 
 @lru_cache(maxsize=1)
@@ -119,6 +120,7 @@ def get_settings() -> Settings:
         portal_app_token_minutes=int(os.environ.get("PORTAL_APP_TOKEN_MINUTES", "10")),
         apps_public_origin=os.environ.get("APPS_PUBLIC_ORIGIN", "").strip().rstrip("/"),
         honeytoken_emails=[item.lower() for item in _csv(os.environ.get("HONEYTOKEN_EMAILS", ""))],
+        session_idle_timeout_minutes=int(os.environ.get("SESSION_IDLE_TIMEOUT_MINUTES", "30")),
     )
 
 
@@ -141,4 +143,6 @@ def security_configuration_errors(settings: Settings) -> list[str]:
     origin = settings.apps_public_origin
     if origin and (not origin.startswith("https://") or len(origin) <= len("https://")):
         errors.append("APPS_PUBLIC_ORIGIN must be a valid https:// origin in production.")
+    if settings.session_idle_timeout_minutes <= 0 or settings.session_idle_timeout_minutes > 120:
+        errors.append("SESSION_IDLE_TIMEOUT_MINUTES must be between 1 and 120 in production.")
     return errors

@@ -180,6 +180,12 @@ def verify_csrf_token(jti: str, token: str) -> bool:
     return hmac.compare_digest(create_csrf_token(jti), token)
 
 
+def hash_user_agent(user_agent: str | None) -> str:
+    """Return a SHA-256 hex digest of the normalized User-Agent header."""
+    normalized = (user_agent or "")[:512]
+    return hashlib.sha256(normalized.encode("utf-8", errors="ignore")).hexdigest()
+
+
 # ---------------------------------------------------------------- secret encryption
 
 def _totp_encryption_key() -> bytes:
