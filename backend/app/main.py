@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.api.routes import (
@@ -147,7 +147,10 @@ def create_app() -> FastAPI:
         else:
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
-            response.headers["Cache-Control"] = "no-store"
+            if request.url.path == "/.well-known/security.txt":
+                response.headers["Cache-Control"] = "public, max-age=3600"
+            else:
+                response.headers["Cache-Control"] = "no-store"
             response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
             response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
             response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
@@ -193,8 +196,44 @@ def create_app() -> FastAPI:
     def _health(db: Session = Depends(get_db)) -> dict[str, Any]:
         return system_health(db)
 
+    def _clean_field(value: str) -> str:
+        return value.replace("\r", "").replace("\n", "").strip()
+
+    def _security_txt() -> PlainTextResponse:
+        # Read live settings so deployments can override contact/expiry via env.
+        current = get_settings()
+        lines = [
+            f"Contact: {_clean_field(current.security_txt_contact)}",
+            f"Expires: {_clean_field(current.security_txt_expires)}",
+        ]
+        if current.security_txt_languages:
+            lines.append(f"Preferred-Languages: {_clean_field(current.security_txt_languages)}")
+        if current.security_txt_canonical:
+            lines.append(f"Canonical: {_clean_field(current.security_txt_canonical)}")
+        if current.security_txt_policy:
+            lines.append(f"Policy: {_clean_field(current.security_txt_policy)}")
+        if current.security_txt_acknowledgments:
+            lines.append(f"Acknowledgments: {_clean_field(current.security_txt_acknowledgments)}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; charset=utf-8")
+
+    def _security_txt_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/.well-known/security.txt", status_code=301)
+
     app.add_api_route("/health", _health, methods=["GET"], tags=["health"])
     app.add_api_route("/api/v1/health", _health, methods=["GET"], tags=["health"])
+    app.add_api_route(
+        "/.well-known/security.txt",
+        _security_txt,
+        methods=["GET"],
+        tags=["security"],
+        response_class=PlainTextResponse,
+    )
+    app.add_api_route(
+        "/security.txt",
+        _security_txt_redirect,
+        methods=["GET"],
+        include_in_schema=False,
+    )
     return app
 
 

@@ -57,6 +57,12 @@ class Settings:
     portal_app_token_minutes: int
     apps_public_origin: str
     honeytoken_emails: list[str]
+    security_txt_contact: str
+    security_txt_expires: str
+    security_txt_canonical: str
+    security_txt_policy: str
+    security_txt_acknowledgments: str
+    security_txt_languages: str
 
 
 @lru_cache(maxsize=1)
@@ -119,6 +125,26 @@ def get_settings() -> Settings:
         portal_app_token_minutes=int(os.environ.get("PORTAL_APP_TOKEN_MINUTES", "10")),
         apps_public_origin=os.environ.get("APPS_PUBLIC_ORIGIN", "").strip().rstrip("/"),
         honeytoken_emails=[item.lower() for item in _csv(os.environ.get("HONEYTOKEN_EMAILS", ""))],
+        security_txt_contact=os.environ.get(
+            "SECURITY_TXT_CONTACT",
+            "https://github.com/DEFAULT-GIF/default-bank/security/advisories/new",
+        ).strip(),
+        security_txt_expires=os.environ.get(
+            "SECURITY_TXT_EXPIRES", "2027-12-22T23:59:59.000Z"
+        ).strip(),
+        security_txt_canonical=os.environ.get(
+            "SECURITY_TXT_CANONICAL",
+            "https://github.com/DEFAULT-GIF/default-bank/security/policy",
+        ).strip(),
+        security_txt_policy=os.environ.get(
+            "SECURITY_TXT_POLICY",
+            "https://github.com/DEFAULT-GIF/default-bank/blob/main/SECURITY.md",
+        ).strip(),
+        security_txt_acknowledgments=os.environ.get(
+            "SECURITY_TXT_ACKNOWLEDGMENTS",
+            "https://github.com/DEFAULT-GIF/default-bank/blob/main/docs/security/SECURITY_PROGRAM.md",
+        ).strip(),
+        security_txt_languages=os.environ.get("SECURITY_TXT_LANGUAGES", "en").strip(),
     )
 
 
@@ -141,4 +167,7 @@ def security_configuration_errors(settings: Settings) -> list[str]:
     origin = settings.apps_public_origin
     if origin and (not origin.startswith("https://") or len(origin) <= len("https://")):
         errors.append("APPS_PUBLIC_ORIGIN must be a valid https:// origin in production.")
+    contact = settings.security_txt_contact
+    if not contact.startswith(("mailto:", "https://", "tel:")) or "\n" in contact or "\r" in contact:
+        errors.append("SECURITY_TXT_CONTACT must be a valid mailto:, https://, or tel: URI.")
     return errors
