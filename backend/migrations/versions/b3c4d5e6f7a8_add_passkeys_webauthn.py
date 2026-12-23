@@ -1,7 +1,7 @@
 """add passkey_credentials and webauthn_challenges tables
 
 Revision ID: b3c4d5e6f7a8
-Revises: f7a1b3c5d6e8
+Revises: a1b2c3d4e5f6
 Create Date: 2026-12-23 04:10:00.000000
 """
 from typing import Sequence, Union
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 
 revision: str = "b3c4d5e6f7a8"
-down_revision: Union[str, None] = "f7a1b3c5d6e8"
+down_revision: Union[str, None] = "a1b2c3d4e5f6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
