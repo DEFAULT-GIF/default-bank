@@ -1,5 +1,5 @@
 Contact: https://github.com/DEFAULT-GIF/default-bank/security/advisories/new
-Expires: 2027-12-31T23:59:59.000Z
+Expires: 2027-12-22T23:59:59.000Z
 Preferred-Languages: en
 Canonical: https://github.com/DEFAULT-GIF/default-bank/security/policy
 Policy: https://github.com/DEFAULT-GIF/default-bank/blob/main/SECURITY.md
