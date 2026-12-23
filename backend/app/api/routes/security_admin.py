@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_admin
+from app.api.deps import require_admin, verify_step_up
 from app.core.database import get_db
 from app.core.utils import iso_z, utcnow
 from app.models import Organization, SessionRecord, User
@@ -104,6 +104,14 @@ def emergency_revoke_sessions(
         )
     else:
         users = list(db.scalars(select(User)).all())
+    step_up_method = verify_step_up(
+        db,
+        admin,
+        request,
+        current_password=payload.current_password,
+        totp_code=payload.totp_code,
+        action="security.emergency.revoke_all",
+    )
     user_ids = [user.id for user in users]
     for user in users:
         user.token_version += 1
@@ -133,6 +141,7 @@ def emergency_revoke_sessions(
             "organization_id": payload.organization_id,
             "users_affected": len(users),
             "sessions_revoked": len(sessions),
+            "step_up_method": step_up_method,
         },
         ip_address=ip,
     )

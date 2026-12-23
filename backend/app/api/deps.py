@@ -2,21 +2,27 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import (
     CSRF_HEADER_NAME,
     SESSION_COOKIE_NAME,
     decode_access_token,
+    decrypt_totp_secret,
     verify_csrf_token,
+    verify_password,
+    verify_totp_counter,
 )
 from app.core.utils import utcnow
 from app.models import Organization, SessionRecord, User
+from app.modules.audit.service import record_audit
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -144,3 +150,115 @@ def require_org_roles(*roles: str) -> Callable[..., User]:
 require_org_admin = require_org_roles("org_admin")
 require_org_analyst = require_org_roles("org_admin", "org_analyst")
 require_org_any = require_org_roles("org_admin", "org_analyst", "org_viewer")
+
+
+def _record_step_up_failure(
+    db: Session,
+    user: User,
+    request: Request,
+    *,
+    action: str,
+    reason: str,
+    count_attempt: bool = False,
+) -> None:
+    if count_attempt:
+        settings = get_settings()
+        user.failed_attempts += 1
+        if user.failed_attempts >= settings.login_max_failures:
+            user.locked_until = utcnow() + timedelta(minutes=settings.login_lockout_minutes)
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="auth.step_up_failed",
+        resource_type="user",
+        resource_id=user.id,
+        details={"action": action, "reason": reason},
+        ip_address=request.client.host if request.client else "unknown",
+    )
+    db.commit()
+
+
+def verify_step_up(
+    db: Session,
+    user: User,
+    request: Request,
+    *,
+    current_password: str | None = None,
+    totp_code: str | None = None,
+    action: str,
+) -> str:
+    """Require the user's current password or a fresh, single-use TOTP code.
+
+    Returns the verified method (``"totp"`` or ``"password"``).
+    Never logs credential values.
+    """
+    now = utcnow()
+    if user.locked_until is not None and user.locked_until > now:
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Account is temporarily locked after repeated verification failures.",
+        )
+
+    code = (totp_code or "").strip()
+    password = current_password or ""
+    if not code and not password:
+        _record_step_up_failure(db, user, request, action=action, reason="missing_proof")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Step-up verification required. Provide current_password or a fresh totp_code.",
+            headers={"X-Step-Up-Required": "password,totp"},
+        )
+
+    if code:
+        if not user.mfa_enabled or not user.totp_secret:
+            _record_step_up_failure(db, user, request, action=action, reason="mfa_not_enabled")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="TOTP MFA is not enabled on this account. Provide current_password instead.",
+            )
+        secret = decrypt_totp_secret(user.totp_secret)
+        matched = verify_totp_counter(secret, code)
+        if matched is None:
+            _record_step_up_failure(
+                db, user, request, action=action, reason="bad_totp", count_attempt=True
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Step-up verification failed: invalid TOTP code.",
+            )
+        if user.totp_last_counter is not None and matched <= user.totp_last_counter:
+            _record_step_up_failure(
+                db, user, request, action=action, reason="reused_totp", count_attempt=True
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="TOTP code has already been used. Wait for the next code.",
+            )
+        user.totp_last_counter = matched
+        method = "totp"
+    else:
+        if not verify_password(password, user.hashed_password):
+            _record_step_up_failure(
+                db, user, request, action=action, reason="bad_password", count_attempt=True
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Step-up verification failed: current password is incorrect.",
+            )
+        method = "password"
+
+    user.failed_attempts = 0
+    user.locked_until = None
+    record_audit(
+        db,
+        actor=user.email,
+        actor_role=user.role,
+        action="auth.step_up_verified",
+        resource_type="user",
+        resource_id=user.id,
+        details={"action": action, "method": method},
+        ip_address=request.client.host if request.client else "unknown",
+    )
+    db.flush()
+    return method
