@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin, require_analyst, require_any
 from app.core.database import get_db
+from app.core.client_ip import get_client_ip
 from app.models import User
 from app.modules.audit.service import record_audit
 from app.modules.integrity.service import (
@@ -45,7 +46,7 @@ def create_baselines(
         resource_type="baseline",
         resource_id=",".join(item.path for item in records)[:200],
         details={"paths": [item.path for item in records]},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return {
@@ -74,7 +75,7 @@ def run_check(
         resource_type="baseline",
         resource_id="watched-files",
         details={"checked": result["checked"], "changed": result["changed"]},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return result

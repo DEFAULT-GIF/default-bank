@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_auditor
 from app.core.database import get_db
 from app.core.utils import iso_z, utcnow
+from app.core.client_ip import get_client_ip
 from app.events.constants import MODULES
 from app.models import SecurityEvent, User
 from app.modules.audit.service import record_audit
@@ -93,7 +94,7 @@ def export_events(
             "forward": forward,
             "syslog": syslog_result,
         },
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     stamp = iso_z(utcnow()) or ""

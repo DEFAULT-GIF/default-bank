@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_admin
 from app.core.database import get_db
 from app.core.utils import iso_z, utcnow
+from app.core.client_ip import get_client_ip
 from app.models import Organization, SessionRecord, User
 from app.modules.audit.service import record_audit
 from app.schemas.schemas import EmergencyRevokeRequest
@@ -22,7 +23,7 @@ PRIVILEGED_ROLES = frozenset({"admin", "org_admin", "analyst", "org_analyst"})
 
 
 def _ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return get_client_ip(request)
 
 
 @router.get("/access-review")

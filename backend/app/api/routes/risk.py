@@ -11,6 +11,7 @@ from app.api.deps import require_admin, require_analyst, require_any
 from app.api.serializers import assessment_out
 from app.core.database import get_db
 from app.core.utils import iso_z
+from app.core.client_ip import get_client_ip
 from app.detection.rules import CORRELATION_RULE, RULES
 from app.models import RiskAssessment, RuleWeight, SecurityEvent, User
 from app.modules.audit.service import record_audit
@@ -140,7 +141,7 @@ def feedback(
         resource_type="assessment",
         resource_id=assessment.id,
         details={"is_false_positive": payload.is_false_positive},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return assessment_out(assessment)
@@ -199,7 +200,7 @@ def update_rule(
         resource_type="rule",
         resource_id=rule_id,
         details={"changes": changes},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return {

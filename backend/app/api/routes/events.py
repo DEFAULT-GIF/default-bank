@@ -12,6 +12,7 @@ from app.api.deps import require_analyst, require_any
 from app.api.serializers import assessment_out, event_out, incident_out
 from app.core.database import get_db
 from app.core.utils import to_naive_utc
+from app.core.client_ip import get_client_ip
 from app.events.constants import MODULES
 from app.events.pipeline import ingest_event
 from app.models import Incident, RiskAssessment, SecurityEvent, User
@@ -43,7 +44,7 @@ def ingest(
             "risk_score": result.event.risk_score,
             "is_synthetic": result.event.is_synthetic,
         },
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return {
@@ -163,7 +164,7 @@ def update_event_status(
         resource_type="event",
         resource_id=event.id,
         details={"from": previous, "to": event.investigation_status},
-        ip_address=request.client.host if request.client else "unknown",
+        ip_address=get_client_ip(request),
     )
     db.commit()
     return event_out(event)

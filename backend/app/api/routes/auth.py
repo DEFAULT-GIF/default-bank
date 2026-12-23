@@ -30,6 +30,7 @@ from app.core.security import (
     verify_totp_counter,
 )
 from app.core.utils import iso_z, utcnow
+from app.core.client_ip import get_client_ip
 from app.events.pipeline import ingest_event
 from app.models import AuditLog, Organization, SessionRecord, User
 from app.modules.audit.service import record_audit
@@ -46,7 +47,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return get_client_ip(request)
 
 
 def _set_session_cookies(response: Response, token: str, jti: str, exp: int) -> None:

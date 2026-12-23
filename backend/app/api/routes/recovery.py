@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_admin, require_any
 from app.api.serializers import backup_out, dr_out
 from app.core.database import get_db
+from app.core.client_ip import get_client_ip
 from app.models import BackupRecord, DrTestRecord, User
 from app.modules.audit.service import record_audit
 from app.modules.recovery.service import (
@@ -25,7 +26,7 @@ router = APIRouter(prefix="/recovery", tags=["recovery"])
 
 
 def _ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return get_client_ip(request)
 
 
 @router.get("/status")
