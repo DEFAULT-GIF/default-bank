@@ -105,6 +105,22 @@ def test_password_change_revokes_other_sessions(client):
     assert login(client, password="FreshPass!98765").status_code == 200
 
 
+def test_wrong_current_password_attempts_are_counted(client):
+    response = login(client)
+    assert response.status_code == 200, response.text
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    for _ in range(5):
+        wrong = client.post(
+            "/api/v1/auth/password/change",
+            headers=headers,
+            json={"current_password": "WrongPass!123", "new_password": "FreshPass!98765"},
+        )
+        assert wrong.status_code == 401
+    # The account is locked after repeated wrong current passwords.
+    blocked = login(client)
+    assert blocked.status_code == 423
+
+
 def test_rbac_permissions(client, admin_headers):
     make_user(client, admin_headers, "viewer@test.local", "viewer")
     make_user(client, admin_headers, "analyst@test.local", "analyst")
