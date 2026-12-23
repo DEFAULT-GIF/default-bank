@@ -26,6 +26,7 @@ from app.core.security import (
     password_needs_rehash,
     password_policy_errors,
     totp_provisioning_uri,
+    verify_dummy_password,
     verify_password,
     verify_totp_counter,
 )
@@ -162,6 +163,9 @@ def login(
         raise HTTPException(status_code=401, detail=generic_error)
     user = db.scalars(select(User).where(User.email == email)).first()
     if user is None:
+        # Do the same password work as a real account so timing does not reveal
+        # whether the email exists.
+        verify_dummy_password(payload.password)
         record_audit(
             db,
             actor=email[:128],
@@ -186,6 +190,15 @@ def login(
         )
         raise HTTPException(status_code=401, detail=generic_error)
 
+    if not verify_password(payload.password, user.hashed_password):
+        _failed_login(db, request, user, reason="bad_password")
+        raise HTTPException(status_code=401, detail=generic_error)
+    if password_needs_rehash(user.hashed_password):
+        # Upgrade old hashes (for example PBKDF2) to memory-hard scrypt on login.
+        user.hashed_password = hash_password(payload.password)
+
+    # Check lock and account state only after the password is correct, so a
+    # failed login does not reveal whether an account exists or is locked.
     now = utcnow()
     if user.locked_until is not None and user.locked_until > now:
         raise HTTPException(status_code=423, detail="Account is temporarily locked after repeated failures.")
@@ -194,13 +207,6 @@ def login(
             status_code=403,
             detail="Account is not active. Wait for administrator approval or contact an administrator.",
         )
-
-    if not verify_password(payload.password, user.hashed_password):
-        _failed_login(db, request, user, reason="bad_password")
-        raise HTTPException(status_code=401, detail=generic_error)
-    if password_needs_rehash(user.hashed_password):
-        # Upgrade old hashes (for example PBKDF2) to memory-hard scrypt on login.
-        user.hashed_password = hash_password(payload.password)
 
     if user.mfa_enabled:
         if not payload.totp_code:

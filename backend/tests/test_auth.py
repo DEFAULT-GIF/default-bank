@@ -137,6 +137,51 @@ def test_rbac_permissions(client, admin_headers):
     assert client.get("/api/v1/users", headers=admin_headers).status_code == 200
 
 
+# tests/helpers and app modules are imported at the top.
+def test_login_does_not_reveal_account_existence(client, admin_headers, monkeypatch):
+    import app.api.routes.auth as auth_routes
+    import app.core.security as security
+
+    calls: list[str] = []
+    original = security.verify_password
+
+    def counting_verify(password: str, encoded: str) -> bool:
+        calls.append(encoded.split("$", 1)[0])
+        return original(password, encoded)
+
+    monkeypatch.setattr(security, "verify_password", counting_verify)
+    monkeypatch.setattr(auth_routes, "verify_password", counting_verify)
+    unknown = login(client, "not-a-real-user@test.local", "WrongPass!123")
+    assert unknown.status_code == 401
+    assert unknown.json()["detail"] == "Invalid email or password."
+    assert calls == ["scrypt"], "unknown account must still run a scrypt check"
+
+    calls.clear()
+    wrong = login(client, password="WrongPass!123")
+    assert wrong.status_code == 401
+    assert wrong.json()["detail"] == unknown.json()["detail"]
+    assert calls == ["scrypt"]
+
+    # An inactive account gives the same generic error to a wrong password.
+    make_user(client, admin_headers, "pending@test.local", "viewer")
+    from app.core.database import get_session_factory
+    from app.models import User
+    from sqlalchemy import select
+
+    db = get_session_factory()()
+    try:
+        pending = db.scalars(select(User).where(User.email == "pending@test.local")).first()
+        pending.is_active = False
+        db.commit()
+    finally:
+        db.close()
+    hidden = login(client, "pending@test.local", "WrongPass!123")
+    assert hidden.status_code == 401
+    assert hidden.json()["detail"] == "Invalid email or password."
+    known = login(client, "pending@test.local", USER_PASSWORD)
+    assert known.status_code == 403
+
+
 def test_password_policy_and_unique_email(client, admin_headers):
     weak = client.post(
         "/api/v1/users",
