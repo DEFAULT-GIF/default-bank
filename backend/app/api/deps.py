@@ -240,7 +240,12 @@ def verify_step_up(
     else:
         if not verify_password(password, user.hashed_password):
             _record_step_up_failure(
-                db, user, request, action=action, reason="bad_password", count_attempt=True
+                db,
+                user,
+                request,
+                action=action,
+                count_attempt=True,
+                reason="bad_password",
             )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
