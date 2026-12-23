@@ -705,11 +705,8 @@ async def upload_org_app_bundle(
         raise HTTPException(status_code=413, detail="App bundle is too large.")
     try:
         parsed = parse_bundle(raw)
-        store_bundle(target.id, parsed)
     except BundleError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail="Could not store the app bundle.") from exc
     scan = scan_bundle(parsed)
     if scan["blocking_count"]:
         labels = sorted(
@@ -719,6 +716,12 @@ async def upload_org_app_bundle(
             status_code=422,
             detail="App bundle failed the security scan: " + "; ".join(labels[:10]),
         )
+    try:
+        store_bundle(target.id, parsed)
+    except BundleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="Could not store the app bundle.") from exc
     previous_sha = target.bundle_sha256
     target.bundle_sha256 = parsed.sha256
     target.bundle_size_bytes = parsed.size_bytes

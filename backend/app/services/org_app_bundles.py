@@ -15,6 +15,7 @@ import re
 import shutil
 import tempfile
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -84,12 +85,22 @@ class ParsedBundle:
     file_count: int
 
 
+_ALLOWED_COMPRESS_TYPES = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+
+
 def _validate_member_path(name: str) -> None:
     if not name or len(name) > MAX_PATH_LENGTH:
         raise BundleError("Bundle contains a file path that is too long or empty.")
     if "\\" in name or "\x00" in name or name.startswith("/"):
         raise BundleError("Bundle contains an unsafe file path.")
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+    if any(
+        ord(ch) < 32
+        or ord(ch) == 127
+        or 0x202A <= ord(ch) <= 0x202E
+        or 0x2066 <= ord(ch) <= 0x2069
+        or ord(ch) == 0xFEFF
+        for ch in name
+    ):
         raise BundleError("Bundle contains a file name with control characters.")
     for part in name.split("/"):
         if part in ("", ".", ".."):
@@ -137,6 +148,8 @@ def parse_bundle(
                     continue
                 if info.flag_bits & 0x1:
                     raise BundleError("Encrypted ZIP entries are not accepted.")
+                if info.compress_type not in _ALLOWED_COMPRESS_TYPES:
+                    raise BundleError("Bundle uses an unsupported compression method.")
                 mode = (info.external_attr >> 16) & 0o170000
                 if mode == 0o120000:
                     raise BundleError("Symbolic links are not accepted in app bundles.")
@@ -159,8 +172,10 @@ def parse_bundle(
                 total += info.file_size
                 if total > max_uncompressed:
                     raise BundleError("Bundle is too large after extraction.")
+                remaining = max_uncompressed - (total - info.file_size)
+                read_limit = min(info.file_size, remaining) + 1
                 with archive.open(info) as handle:
-                    data = handle.read(info.file_size + 1)
+                    data = handle.read(read_limit)
                 if len(data) != info.file_size:
                     raise BundleError("ZIP entry size does not match its header.")
                 if extension in TEXT_EXTENSIONS and b"\x00" in data:
@@ -168,8 +183,21 @@ def parse_bundle(
                 files[name] = data
                 if len(files) > MAX_FILES:
                     raise BundleError(f"App bundle has more than {MAX_FILES} files.")
-    except zipfile.BadZipFile as exc:
-        raise BundleError("Uploaded file is not a valid ZIP archive.") from exc
+    except BundleError:
+        raise
+    except (
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        zlib.error,
+        EOFError,
+        RuntimeError,
+        NotImplementedError,
+        ValueError,
+        OverflowError,
+        KeyError,
+        OSError,
+    ) as exc:
+        raise BundleError("Uploaded file is not a valid or supported ZIP archive.") from exc
     if "index.html" not in files:
         raise BundleError("App bundle must contain index.html at the top level.")
     digest = hashlib.sha256()
@@ -214,7 +242,7 @@ _SCAN_RULES = (
         "external-form-action",
         SCAN_BLOCK,
         re.compile(
-            r"(?is)<form\b[^>]*\baction\s*=\s*[\"']?\s*(?:https?:)?//|\baction\s*=\s*[\"']?\s*javascript:"
+            r"(?is)<form\b[^>]{0,2048}?\baction\s*=\s*[\"']?\s*(?:https?:)?//|\baction\s*=\s*[\"']?\s*javascript:"
         ),
         "A form sends data to an external address or uses a script URL.",
     ),
