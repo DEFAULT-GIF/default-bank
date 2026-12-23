@@ -128,7 +128,9 @@ def get_settings() -> Settings:
         webauthn_origins=_csv(
             os.environ.get(
                 "WEBAUTHN_ORIGINS",
-                os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"),
+                ""
+                if environment == "production"
+                else os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"),
             )
         ),
         webauthn_challenge_ttl_seconds=int(os.environ.get("WEBAUTHN_CHALLENGE_TTL_SECONDS", "300")),
