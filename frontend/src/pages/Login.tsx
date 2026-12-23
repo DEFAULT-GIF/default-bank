@@ -4,6 +4,25 @@ import { api } from "../services/api";
 
 type Mode = "login" | "signup" | "org";
 
+function b64urlToBytes(value: string): ArrayBuffer {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
+  const raw = atob(padded);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) {
+    out[i] = raw.charCodeAt(i);
+  }
+  return out.buffer;
+}
+
+function bytesToB64url(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
 export function Login() {
   const { login } = useAuth();
   const [mode, setMode] = useState<Mode>("login");
@@ -38,6 +57,65 @@ export function Login() {
       await login(email, password, totp || undefined);
     } catch (err: any) {
       setError(err.message ?? "Login failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const supportsPasskey = typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined";
+
+  const submitPasskeyLogin = async () => {
+    if (!email.trim()) {
+      setError("Enter your email first to sign in with a passkey.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const options = await api<{
+        challenge_id: string;
+        publicKey: {
+          challenge: string;
+          rpId: string;
+          timeout: number;
+          userVerification?: UserVerificationRequirement;
+          allowCredentials: Array<{ type: PublicKeyCredentialType; id: string; transports?: AuthenticatorTransport[] }>;
+        };
+      }>("/auth/passkeys/login/options", {
+        method: "POST",
+        body: { email },
+      });
+      const credential = (await navigator.credentials.get({
+        publicKey: {
+          challenge: b64urlToBytes(options.publicKey.challenge),
+          rpId: options.publicKey.rpId,
+          timeout: options.publicKey.timeout,
+          userVerification: options.publicKey.userVerification,
+          allowCredentials: options.publicKey.allowCredentials.map((item) => ({
+            type: item.type,
+            id: b64urlToBytes(item.id),
+            transports: item.transports,
+          })),
+        },
+      })) as PublicKeyCredential | null;
+      if (!credential) {
+        throw new Error("Passkey sign-in was cancelled.");
+      }
+      const assertion = credential.response as AuthenticatorAssertionResponse;
+      await api("/auth/passkeys/login/verify", {
+        method: "POST",
+        body: {
+          challenge_id: options.challenge_id,
+          credential_id: bytesToB64url(credential.rawId),
+          client_data_json: bytesToB64url(assertion.clientDataJSON),
+          authenticator_data: bytesToB64url(assertion.authenticatorData),
+          signature: bytesToB64url(assertion.signature),
+        },
+      });
+      window.location.assign("/");
+    } catch (err: any) {
+      setError(err.message ?? "Passkey sign-in failed.");
     } finally {
       setBusy(false);
     }
@@ -167,6 +245,17 @@ export function Login() {
               <button className="btn btn-primary" type="submit" disabled={busy}>
                 {busy ? "Signing in…" : "Sign in"}
               </button>
+              {supportsPasskey && (
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  disabled={busy}
+                  onClick={submitPasskeyLogin}
+                  style={{ marginLeft: 8 }}
+                >
+                  Sign in with passkey
+                </button>
+              )}
             </form>
             <p className="login-foot">
               The first administrator is created from the <span className="mono">SEED_ADMIN_*</span>{" "}

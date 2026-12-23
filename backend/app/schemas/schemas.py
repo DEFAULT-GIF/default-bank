@@ -114,6 +114,36 @@ class MfaDisableRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class PasskeyRegisterOptionsRequest(BaseModel):
+    label: str = Field(default="Security key", max_length=128)
+
+
+class PasskeyRegisterVerifyRequest(BaseModel):
+    challenge_id: str = Field(min_length=1, max_length=64)
+    credential_id: str = Field(min_length=1, max_length=1400)
+    client_data_json: str = Field(min_length=1, max_length=8192)
+    attestation_object: str = Field(min_length=1, max_length=16384)
+    label: str = Field(default="Security key", max_length=128)
+    transports: list[str] = Field(default_factory=list, max_length=8)
+
+
+class PasskeyLoginOptionsRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+
+
+class PasskeyLoginVerifyRequest(BaseModel):
+    challenge_id: str = Field(min_length=1, max_length=64)
+    credential_id: str = Field(min_length=1, max_length=1400)
+    client_data_json: str = Field(min_length=1, max_length=8192)
+    authenticator_data: str = Field(min_length=1, max_length=8192)
+    signature: str = Field(min_length=1, max_length=4096)
+
+
+class PasskeyRevokeRequest(BaseModel):
+    current_password: str | None = Field(default=None, max_length=256)
+    totp_code: str | None = Field(default=None, max_length=10)
+
+
 class RegisterRequest(BaseModel):
     email: str = Field(min_length=3, max_length=255)
     full_name: str = Field(default="", max_length=255)
